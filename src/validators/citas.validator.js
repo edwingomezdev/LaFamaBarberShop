@@ -8,6 +8,12 @@ const citaSchema = z.object({
   nota: z.string().optional(),
   telefonoContacto: z.string().trim().max(24).optional(),
   aceptaRecordatoriosWhatsapp: z.boolean().optional(),
+  aceptaTerminos: z.literal(true, 'Debes aceptar los términos y la política de datos antes de reservar'),
+})
+
+const citaInvitadoSchema = citaSchema.extend({
+  nombreContacto: z.string().trim().min(2, 'Escribe tu nombre').max(120, 'El nombre es demasiado largo'),
+  telefonoContacto: z.string().trim().min(10, 'Escribe un teléfono válido').max(24, 'El teléfono es demasiado largo'),
 })
 
 const reprogramarCitaSchema = z.object({
@@ -21,4 +27,4 @@ const estadoSchema = z.object({
   })
 })
 
-module.exports = { citaSchema, estadoSchema, reprogramarCitaSchema }
+module.exports = { citaSchema, citaInvitadoSchema, estadoSchema, reprogramarCitaSchema }

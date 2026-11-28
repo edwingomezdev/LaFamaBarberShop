@@ -9,7 +9,7 @@ const toUtc = (cita) => {
 }
 
 module.exports = async function enviarRecordatoriosCitas() {
-  if (!process.env.WHATSAPP_REMINDER_TEMPLATE_NAME) return
+  if (process.env.WHATSAPP_AUTOMATION_ENABLED !== 'true' || !process.env.WHATSAPP_REMINDER_TEMPLATE_NAME) return
   const ahora = new Date()
   const reintentarDesde = new Date(ahora.getTime() - 15 * 60 * 1000)
   let citas

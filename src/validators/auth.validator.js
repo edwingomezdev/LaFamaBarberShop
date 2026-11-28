@@ -4,10 +4,15 @@ const registroSchema = z.object({
   nombre: z.string().min(2, 'El nombre debe tener al menos 2 caracteres'),
   email: z.string().email('Email inválido'),
   password: z.string().min(6, 'La contraseña debe tener al menos 6 caracteres'),
-  telefono: z.string().optional()
+  telefono: z.string().optional(),
+  aceptaPoliticaDatos: z.literal(true, 'Debes aceptar la política de tratamiento de datos')
 })
 
-const personalSchema = registroSchema.extend({
+const personalSchema = z.object({
+  nombre: z.string().min(2, 'El nombre debe tener al menos 2 caracteres'),
+  email: z.string().email('Email inválido'),
+  password: z.string().min(6, 'La contraseña debe tener al menos 6 caracteres'),
+  telefono: z.string().optional(),
   rol: z.enum(['RECEPCION', 'PRODUCTOS']),
 })
 

@@ -6,6 +6,12 @@ import "./ReservaModal.css";
 const formatPrecio = (p) => '$' + Number(p).toLocaleString('es-CO');
 
 const PASOS = ['Servicio', 'Barbero', 'Fecha y hora', 'Confirmar'];
+const PREGUNTAS_ASISTENTE = {
+  1: '¿Qué servicio quieres reservar?',
+  2: '¿Con qué barbero quieres atenderte?',
+  3: '¿Qué día y hora te quedan bien? Te muestro solo espacios disponibles.',
+  4: '¡Listo! Revisa los detalles y déjanos tu nombre y teléfono para confirmar.',
+};
 
 /**
  * Wizard de 4 pasos para reservar cita. Es un componente controlado:
@@ -33,10 +39,12 @@ export default function ReservaModal({
   totalPrecio,
   usuario,
   onConfirmar,
+  onGoogleLogin,
 }) {
-  const [step, setStep] = useState(() => !selectedServicios.length ? 1 : !selectedBarbero ? 2 : 3);
+  const [step, setStep] = useState(() => !usuario && !selectedServicios.length && !selectedBarbero ? 0 : !selectedServicios.length ? 1 : !selectedBarbero ? 2 : 3);
+  const [nombreContacto, setNombreContacto] = useState(usuario?.nombre || '');
   const [telefonoContacto, setTelefonoContacto] = useState(usuario?.telefono || '');
-  const [aceptaRecordatorios, setAceptaRecordatorios] = useState(false);
+  const [aceptaTerminos, setAceptaTerminos] = useState(false);
 
   const puedeAvanzar = {
     1: selectedServicios.length > 0,
@@ -49,6 +57,19 @@ export default function ReservaModal({
       <div className="rm-modal" onClick={(e) => e.stopPropagation()}>
         <button className="rm-close" onClick={onClose}>×</button>
 
+        {step === 0 ? (
+          <div className="rm-welcome">
+            <span className="rm-welcome-mark">✂</span>
+            <p className="rm-chat-kicker">ASISTENTE DE RESERVAS</p>
+            <h2>¡Hola! Te ayudo a encontrar tu cita.</h2>
+            <p>Elige el servicio, el barbero y un horario disponible. Puedes reservar sin crear una cuenta.</p>
+            <button type="button" className="rm-btn-next" onClick={() => setStep(1)}>RESERVAR COMO INVITADO</button>
+            <button type="button" className="rm-google-option" onClick={onGoogleLogin}>
+              <span aria-hidden="true">G</span> Continuar con Google
+            </button>
+            <small>Con Google podrás entrar más fácil a tus citas. El teléfono se pide aparte para contactarte.</small>
+          </div>
+        ) : <>
         <div className="rm-stepper">
           {PASOS.map((label, i) => {
             const n = i + 1;
@@ -59,6 +80,11 @@ export default function ReservaModal({
               </div>
             );
           })}
+        </div>
+
+        <div className="rm-assistant-message">
+          <span>ASISTENTE LA FAMA</span>
+          {PREGUNTAS_ASISTENTE[step]}
         </div>
 
         <div className="rm-body">
@@ -86,7 +112,8 @@ export default function ReservaModal({
                 <button
                   key={b.id}
                   type="button"
-                  className={`rm-row ${selectedBarbero?.id === b.id ? "selected" : ""}`}
+                  className={`rm-row ${selectedBarbero?.id === b.id ? "selected" : ""} ${b.aceptaNuevasCitas === false ? "unavailable" : ""}`}
+                  disabled={b.aceptaNuevasCitas === false}
                   onClick={() => onSelectBarbero(b)}
                 >
                   <span
@@ -97,7 +124,7 @@ export default function ReservaModal({
                   </span>
                   <span className="rm-row-main">
                     <span className="rm-row-title">{b.nombre}</span>
-                    <span className="rm-row-sub">{b.especialidad}</span>
+                    <span className="rm-row-sub">{b.aceptaNuevasCitas === false ? "Agenda temporalmente pausada" : b.especialidad}</span>
                   </span>
                   <span className="rm-row-check">{selectedBarbero?.id === b.id ? "✓" : ""}</span>
                 </button>
@@ -130,6 +157,15 @@ export default function ReservaModal({
               <div className="summary-row"><span className="summary-key">Barbero</span><span className="summary-val">{selectedBarbero?.nombre}</span></div>
               <div className="summary-row"><span className="summary-key">Fecha</span><span className="summary-val">{selectedFecha?.toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long" })}</span></div>
               <div className="summary-row"><span className="summary-key">Hora</span><span className="summary-val">{selectedHora}</span></div>
+              <div className="rm-contact-fields">
+                <label>Tu nombre
+                  <input className="form-input" autoComplete="name" placeholder="Nombre y apellido" value={nombreContacto} onChange={(event) => setNombreContacto(event.target.value)} />
+                </label>
+                <label>Tu teléfono
+                  <input className="form-input" type="tel" inputMode="tel" autoComplete="tel" placeholder="+57 300 123 4567" value={telefonoContacto} onChange={(event) => setTelefonoContacto(event.target.value)} />
+                </label>
+                {!usuario && <small>Reservas como invitado: no necesitas crear una cuenta ni dar tu correo.</small>}
+              </div>
               <textarea
                 className="form-input"
                 placeholder="Nota para el barbero (opcional)"
@@ -138,13 +174,11 @@ export default function ReservaModal({
                 onChange={(e) => onNotaChange(e.target.value)}
                 style={{ resize: "none", marginTop: 16 }}
               />
-              <label className="rm-reminder-consent">
-                <input type="checkbox" checked={aceptaRecordatorios} onChange={(event) => setAceptaRecordatorios(event.target.checked)} />
-                <span>Quiero recibir un recordatorio de esta cita por WhatsApp con opciones para confirmar, cambiar la hora o cancelar.</span>
+              <p className="rm-calendar-hint">Al confirmar podrás añadir la cita a Google Calendar para que te recuerde según la configuración de tu cuenta.</p>
+              <label className="legal-consent">
+                <input type="checkbox" checked={aceptaTerminos} onChange={(event) => setAceptaTerminos(event.target.checked)} />
+                <span>Leí y acepto los <a href="/terminos" target="_blank" rel="noreferrer">Términos del servicio</a> y la <a href="/privacidad" target="_blank" rel="noreferrer">Política de tratamiento de datos</a>.</span>
               </label>
-              {aceptaRecordatorios && (
-                <input className="form-input" type="tel" inputMode="tel" autoComplete="tel" placeholder="Número de WhatsApp (con indicativo, ej. +57 300 123 4567)" value={telefonoContacto} onChange={(event) => setTelefonoContacto(event.target.value)} style={{ marginTop: 12 }} />
-              )}
               <div className="summary-total">
                 <span className="summary-total-label">Total</span>
                 <span className="summary-total-val">{formatPrecio(totalPrecio)}</span>
@@ -161,11 +195,12 @@ export default function ReservaModal({
             </button>
           )}
           {step === 4 && (
-            <button className="btn-reservar" style={{ marginTop: 0 }} onClick={() => onConfirmar({ telefonoContacto, aceptaRecordatoriosWhatsapp: aceptaRecordatorios })}>
-              {usuario ? "CONFIRMAR CITA" : "INICIA SESIÓN PARA RESERVAR"}
+            <button className="btn-reservar" style={{ marginTop: 0 }} disabled={!aceptaTerminos || nombreContacto.trim().length < 2 || telefonoContacto.replace(/\D/g, '').length < 10} onClick={() => onConfirmar({ nombreContacto, telefonoContacto, aceptaRecordatoriosWhatsapp: false, aceptaTerminos })}>
+              CONFIRMAR CITA
             </button>
           )}
         </div>
+        </>}
       </div>
     </div>
   );

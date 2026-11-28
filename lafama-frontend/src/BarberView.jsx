@@ -122,7 +122,7 @@ function LoginScreen({ onLogin }) {
   const [selectedBarbero, setSelectedBarbero] = useState("");
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     fetch(`${API}/barberos`)
@@ -221,6 +221,7 @@ export default function BarberView() {
     return b ? JSON.parse(b) : null;
   });
   const [citas, setCitas] = useState([]);
+  const [citasCanceladas, setCitasCanceladas] = useState([]);
   const [agendaDia, setAgendaDia] = useState(fechaHoyBogota);
   const [agenda, setAgenda] = useState(null);
   const [agendaError, setAgendaError] = useState("");
@@ -278,6 +279,7 @@ export default function BarberView() {
         const prevById = new Map(prevUpcomingCitasRef.current.map(c => [c.id, c]));
         const nuevas = proximasCitas.filter(c => !prevById.has(c.id));
         const confirmadas = proximasCitas.filter(c => prevById.get(c.id)?.estado === "PENDIENTE" && c.estado === "CONFIRMADA");
+        const canceladas = proximasCitas.filter(c => ['PENDIENTE', 'CONFIRMADA'].includes(prevById.get(c.id)?.estado) && c.estado === "CANCELADA");
 
         if (nuevas.length > 0) {
           playNotificationSound();
@@ -309,9 +311,19 @@ export default function BarberView() {
             });
           }
         });
+
+        canceladas.forEach(c => {
+          addToast(c, "✕ Cita cancelada por el cliente");
+          if (Notification.permission === "granted") {
+            new Notification("✕ Cita cancelada — La Fama Barber", {
+              body: `${c.usuario?.nombre} · ${c.hora} · el espacio quedó libre.`,
+            });
+          }
+        });
       }
 
       prevUpcomingCitasRef.current = proximasCitas;
+      setCitasCanceladas(proximasCitas.filter(c => c.estado === 'CANCELADA'));
       prevCitasRef.current = citasDelDia;
       setAgenda(data);
       setCitas(citasDelDia);
@@ -351,7 +363,8 @@ export default function BarberView() {
   useEffect(() => {
     if (!barbero) return;
 
-    setLoading(true);
+    // Consulta inicial de citas al identificar al barbero.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     loadCitas(barbero.id, true);
     loadEstilosCortes();
 
@@ -548,6 +561,22 @@ if (!barbero) {
                 </div>
               )}
 
+              {citasCanceladas.length > 0 && (
+                <div className="agenda-cancel-alert" role="status" aria-live="polite">
+                  <strong>Turnos cancelados</strong>
+                  <span>Estos espacios volvieron a quedar disponibles:</span>
+                  {citasCanceladas.slice(0, 5).map(c => (
+                    <div key={`cancelada-${c.id}`}>{c.usuario?.nombre || 'Cliente'} · {new Date(c.fecha).toLocaleDateString('es-CO')} · {c.hora}</div>
+                  ))}
+                </div>
+              )}
+
+              {agenda?.aceptaNuevasCitas === false && (
+                <div className="agenda-alert" role="status">
+                  Nuevas reservas pausadas. Las citas que ya tienes siguen en tu agenda.
+                </div>
+              )}
+
               {loading ? (
                 <div className="loading"><div className="spinner" />Cargando agenda...</div>
               ) : agendaError && !agenda ? (
@@ -556,10 +585,10 @@ if (!barbero) {
                   <span>{agendaError}</span>
                   <button type="button" className="btn-action" onClick={() => loadCitas(barbero.id, true)}>Reintentar</button>
                 </div>
-              ) : agenda?.descanso || !agenda?.horario || agenda?.horario?.abierto === false ? (
+              ) : agenda?.descanso?.diaCompleto || !agenda?.horario || agenda?.horario?.abierto === false ? (
                 <div className="empty-state">
                   <div className="empty-icon">🌙</div>
-                  <div className="empty-title">{agenda?.descanso ? "Día sin atención" : "Horario no configurado"}</div>
+                  <div className="empty-title">{agenda?.descanso?.diaCompleto ? "Día sin atención" : "Horario no configurado"}</div>
                   <p className="empty-sub">{agenda?.descanso?.motivo || "No hay horario de atención configurado para este día."}</p>
                 </div>
               ) : agendaItems.length === 0 ? (
@@ -572,6 +601,8 @@ if (!barbero) {
                 <>
                   <div className="agenda-summary">
                     <span>Atención {agenda?.horario?.apertura || "09:00"} – {agenda?.horario?.cierre || "21:00"}</span>
+                    {agenda?.pausa && <span>Almuerzo {agenda.pausa.inicio} – {agenda.pausa.fin}</span>}
+                    {agenda?.descanso?.horaInicio && <span>Bloqueo {agenda.descanso.horaInicio} – {agenda.descanso.horaFin}</span>}
                     <span>{citasActivas.length} citas</span>
                     <span>{agenda?.horariosDisponibles?.length || 0} inicios libres para {agenda?.servicio?.nombre || "el servicio elegido"}</span>
                   </div>

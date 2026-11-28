@@ -9,13 +9,18 @@ const loginAttempts = new Map()
 const MAX_ATTEMPTS = 5
 const LOCK_MINUTES = 15
 
-const registro = async ({ nombre, email, password, telefono }) => {
+const registro = async ({ nombre, email, password, telefono, aceptaPoliticaDatos }) => {
   const existe = await prisma.usuario.findUnique({ where: { email } })
   if (existe) throw createError(400, 'El email ya está registrado')
 
   const passwordHash = await bcrypt.hash(password, 10)
   const usuario = await prisma.usuario.create({
-    data: { nombre, email, password: passwordHash, telefono },
+    data: {
+      nombre, email, password: passwordHash, telefono,
+      aceptaPoliticaDatos: Boolean(aceptaPoliticaDatos),
+      aceptaPoliticaDatosAt: aceptaPoliticaDatos ? new Date() : null,
+      versionPoliticaDatos: aceptaPoliticaDatos ? '2026-11-27' : null,
+    },
   })
 
   return { id: usuario.id, nombre: usuario.nombre, email: usuario.email }

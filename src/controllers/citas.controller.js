@@ -7,6 +7,17 @@ const agendarCita = async (req, res, next) => {
   } catch (err) { next(err) }
 }
 
+const agendarCitaInvitado = async (req, res, next) => {
+  try {
+    const deployed = process.env.NODE_ENV === 'production' || Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.RENDER)
+    if (deployed && process.env.ENABLE_GUEST_BOOKING !== 'true') {
+      return res.status(404).json({ error: 'Esta opción de reserva no está habilitada' })
+    }
+    const cita = await citasService.agendarInvitado(req.body)
+    res.status(201).json(cita)
+  } catch (err) { next(err) }
+}
+
 const obtenerCitas = async (req, res, next) => {
   try {
     res.json(await citasService.listar())
@@ -81,6 +92,7 @@ const slotsDisponibles = async (req, res, next) => {
 
 module.exports = {
   agendarCita,
+  agendarCitaInvitado,
   obtenerCitas,
   misCitas,
   obtenerCita,

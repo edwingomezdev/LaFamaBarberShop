@@ -1,0 +1,33 @@
+.welcome-assistant { position: fixed; z-index: 10000; right: 16px; bottom: 140px; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; font-family: 'Barlow', sans-serif; }
+.welcome-assistant-launcher { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0; border: 0; background: transparent; color: #f0ece4; box-shadow: none; cursor: pointer; transition: transform .2s; }
+.welcome-assistant-launcher:hover, .welcome-assistant-launcher:focus-visible { transform: translateY(-2px); outline: none; }
+.welcome-assistant-launcher-label { display: grid; place-items: center; min-height: 34px; padding: 0 12px; border: 1px solid rgba(212,168,67,.42); border-radius: 999px; background: rgba(17,17,17,.96); color: #f0ece4; box-shadow: 0 8px 22px rgba(0,0,0,.35); font: 500 11px 'Barlow Condensed', sans-serif; letter-spacing: 1.2px; text-transform: uppercase; transition: border-color .2s, color .2s, box-shadow .2s; }
+.welcome-assistant-launcher-icon { display: grid; place-items: center; flex: 0 0 50px; width: 50px; height: 50px; border: 1px solid rgba(212,168,67,.65); border-radius: 50%; background: #111; color: #d4a843; box-shadow: 0 8px 26px rgba(0,0,0,.42); font-size: 21px; transition: border-color .2s, box-shadow .2s, color .2s; }
+.welcome-assistant-launcher:hover .welcome-assistant-launcher-label, .welcome-assistant-launcher:focus-visible .welcome-assistant-launcher-label { border-color: #d4a843; color: #d4a843; box-shadow: 0 0 14px rgba(212,168,67,.18); }
+.welcome-assistant-launcher:hover .welcome-assistant-launcher-icon, .welcome-assistant-launcher:focus-visible .welcome-assistant-launcher-icon { border-color: #d4a843; color: #f0ece4; box-shadow: 0 0 18px rgba(212,168,67,.3); }
+.welcome-assistant-panel { width: min(340px, calc(100vw - 32px)); padding: 18px; border: 1px solid rgba(212,168,67,.45); background: rgba(14,14,14,.97); color: #f0ece4; box-shadow: 0 18px 48px rgba(0,0,0,.58); animation: welcome-assistant-in .22s ease-out; }
+.welcome-assistant-heading { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,.08); }
+.welcome-assistant-mark { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: #d4a843; border: 1px solid rgba(212,168,67,.5); font-size: 18px; }
+.welcome-assistant-heading strong, .welcome-assistant-heading small { display: block; }
+.welcome-assistant-heading strong { font: 400 17px 'Bebas Neue', sans-serif; letter-spacing: 1px; }
+.welcome-assistant-heading small { margin-top: 2px; color: #999; font-size: 11px; }
+.welcome-assistant-close { margin-left: auto; padding: 3px 7px; border: 0; background: transparent; color: #999; cursor: pointer; font-size: 23px; line-height: 1; }
+.welcome-assistant-close:hover { color: #fff; }
+.welcome-assistant-panel > p { margin: 15px 0; font-size: 14px; line-height: 1.55; }
+.welcome-assistant-actions { display: grid; gap: 8px; }
+.welcome-assistant-primary, .welcome-assistant-secondary { width: 100%; min-height: 42px; padding: 10px 12px; cursor: pointer; font: 500 11px 'Barlow Condensed', sans-serif; letter-spacing: 1.4px; text-transform: uppercase; transition: background .2s, border-color .2s; }
+.welcome-assistant-primary { border: 1px solid #c0392b; background: #c0392b; color: white; }
+.welcome-assistant-primary:hover { border-color: #d4a843; background: #a92f23; }
+.welcome-assistant-secondary { border: 1px solid rgba(255,255,255,.16); background: transparent; color: #eee; }
+.welcome-assistant-secondary:hover { border-color: #d4a843; }
+.welcome-assistant-text-button { justify-self: center; padding: 6px; border: 0; background: transparent; color: #d4a843; cursor: pointer; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
+.welcome-assistant-help { color: #ccc; font-size: 13px; line-height: 1.6; }
+.welcome-assistant-help .welcome-assistant-text-button { display: block; margin: 8px auto 0; }
+@keyframes welcome-assistant-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@media (max-width: 600px) {
+  .welcome-assistant { right: 12px; bottom: calc(78px + env(safe-area-inset-bottom)); gap: 8px; }
+  .welcome-assistant-launcher-icon { flex-basis: 44px; width: 44px; height: 44px; font-size: 19px; }
+  .welcome-assistant-launcher-label { min-height: 32px; padding: 0 10px; font-size: 10px; }
+  .welcome-assistant-panel { padding: 15px; }
+}
+@media (prefers-reduced-motion: reduce) { .welcome-assistant-panel { animation: none; } }

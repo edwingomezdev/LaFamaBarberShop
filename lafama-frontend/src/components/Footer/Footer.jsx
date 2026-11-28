@@ -3,11 +3,12 @@ import "./Footer.css";
 
 export default function Footer() {
   const navigate = useNavigate();
+  const currentYear = new Date().getFullYear();
 
   return (
     <footer className="footer">
       <div className="footer-logo">LA <span>FAMA</span> BARBER</div>
-      <div className="footer-text">© 2025 La Fama Barber · All Stars · Medellín, Colombia</div>
+      <div className="footer-text">© {currentYear} La Fama Barber · All Stars · Medellín, Colombia</div>
       <div className="footer-text" style={{ color: "var(--rojo)" }}>✦ All Stars</div>
       <button
         onClick={() => navigate("/barbero")}
@@ -20,6 +21,10 @@ export default function Footer() {
       >
         ✂ Acceso Barberos
       </button>
+      <div className="footer-legal-links">
+        <a href="/terminos">Términos</a>
+        <a href="/privacidad">Privacidad y datos</a>
+      </div>
     </footer>
   );
 }

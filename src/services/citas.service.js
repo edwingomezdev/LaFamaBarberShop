@@ -331,6 +331,7 @@ const agendar = async ({
   usuarioId,
   telefonoContacto,
   aceptaRecordatoriosWhatsapp = false,
+  aceptaTerminos = false,
 }) => {
   const barberoIdNumber = Number(barberoId)
 
@@ -453,6 +454,14 @@ const agendar = async ({
   }
 
   return prisma.$transaction(async (tx) => {
+    // Serializa reservas del mismo barbero y fecha para evitar que dos
+    // solicitudes simultáneas ocupen el mismo espacio.
+    const bookingLock = `lafama:${barberoIdNumber}:${fecha}`
+    await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', bookingLock)
+    const disponibilidadActual = await availabilityEngine.getAvailableSlots(barberoIdNumber, fecha, duracionTotal)
+    if (!disponibilidadActual.includes(hora)) {
+      throw createError(409, 'Ese horario acaba de ocuparse; elige otro espacio disponible')
+    }
     if (telefono || aceptaRecordatoriosWhatsapp) {
       await tx.usuario.update({
         where: { id: usuarioId },
@@ -469,12 +478,51 @@ const agendar = async ({
         fecha: new Date(fecha),
         hora,
         nota,
+        aceptaTerminosAt: aceptaTerminos ? new Date() : null,
+        versionLegal: aceptaTerminos ? '2026-11-27' : null,
         calendarSyncStatus: 'PENDIENTE',
         servicios: { create: servicioIdsNumber.map((servicioId) => ({ servicio: { connect: { id: servicioId } } })) },
       },
       include: CITA_INCLUDE,
     })
   })
+}
+
+/**
+ * Reserva de prueba para clientes sin cuenta. Crea una identidad interna
+ * sin contraseña conocida para mantener intacta la relación Cita -> Usuario.
+ * En producción el endpoint queda apagado salvo habilitación explícita.
+ */
+const agendarInvitado = async ({ nombreContacto, telefonoContacto, ...datosCita }) => {
+  const nombre = String(nombreContacto || '').trim()
+  const digitosIngresados = String(telefonoContacto || '').replace(/\D/g, '')
+  if (nombre.length < 2 || nombre.length > 120) throw createError(400, 'Escribe un nombre válido')
+  if (digitosIngresados.length < 10 || digitosIngresados.length > 15) throw createError(400, 'Escribe un teléfono válido')
+  const digitos = digitosIngresados.length === 10 ? `57${digitosIngresados}` : digitosIngresados
+  const telefono = `+${digitos}`
+  const emailInvitado = `invitado-${digitos}@guest.lafama.local`
+  let cliente = await prisma.usuario.findUnique({ where: { email: emailInvitado } })
+  let creado = false
+
+  if (!cliente) {
+    const passwordHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10)
+    cliente = await prisma.usuario.create({
+      data: { nombre, email: emailInvitado, password: passwordHash, telefono, rol: 'CLIENTE' },
+    })
+    creado = true
+  }
+
+  try {
+    const cita = await agendar({ ...datosCita, usuarioId: cliente.id, telefonoContacto: telefono })
+    if (!creado && cliente.nombre !== nombre) {
+      await prisma.usuario.update({ where: { id: cliente.id }, data: { nombre } })
+      cita.usuario.nombre = nombre
+    }
+    return cita
+  } catch (error) {
+    if (creado) await prisma.usuario.deleteMany({ where: { id: cliente.id, citas: { none: {} } } })
+    throw error
+  }
 }
 
 const listar = () =>
@@ -522,6 +570,11 @@ const obtener = async (id) => {
 }
 
 const cambiarEstado = async (id, estado) => {
+  const citaActual = await prisma.cita.findUnique({ where: { id: Number(id) } })
+  if (!citaActual) throw createError(404, 'Cita no encontrada')
+  if (citaActual.estado === 'CANCELADA' || citaActual.estado === 'COMPLETADA') {
+    throw createError(409, `No se puede cambiar una cita ${citaActual.estado.toLowerCase()}`)
+  }
   const cita = await prisma.cita.update({
     where: {
       id: Number(id),
@@ -566,6 +619,12 @@ const cancelar = async (id, usuarioId) => {
     )
   }
 
+  if (!['PENDIENTE', 'CONFIRMADA'].includes(cita.estado)) {
+    throw createError(409, 'Solo puedes cancelar una cita pendiente o confirmada')
+  }
+  const inicioCita = new Date(`${cita.fecha.toISOString().slice(0, 10)}T${cita.hora}:00-05:00`)
+  if (inicioCita <= new Date()) throw createError(409, 'No puedes cancelar una cita que ya comenzó o terminó')
+
   return prisma.cita.update({
     where: {
       id: Number(id),
@@ -584,6 +643,8 @@ const reprogramar = async ({ id, fecha, hora, usuarioId }) => {
   if (!cita) throw createError(404, 'Cita no encontrada')
   if (usuarioId && cita.usuarioId !== usuarioId) throw createError(403, 'No puedes reprogramar una cita que no es tuya')
   if (!['PENDIENTE', 'CONFIRMADA'].includes(cita.estado)) throw createError(400, 'Esta cita ya no se puede reprogramar')
+  const barbero = await prisma.barbero.findUnique({ where: { id: cita.barberoId }, select: { activo: true } })
+  if (!barbero?.activo) throw createError(409, 'El barbero ya no está disponible para reprogramar esta cita')
   const slots = await availabilityEngine.getAvailableSlots(
     cita.barberoId,
     fecha,
@@ -591,18 +652,29 @@ const reprogramar = async ({ id, fecha, hora, usuarioId }) => {
     { excludeAppointmentId: cita.id }
   )
   if (!slots.includes(hora)) throw createError(409, 'Ese horario ya no está disponible; elige otro')
-  return prisma.cita.update({
-    where: { id: cita.id },
-    data: {
-      fecha: new Date(fecha), hora, estado: 'CONFIRMADA',
-      respuestaAsistencia: 'SIN_RESPUESTA',
-      recordatorioEnviadoAt: null, recordatorioIntentadoAt: null,
-      recordatorioIntentos: 0, ultimoErrorRecordatorio: null,
-      calendarSyncStatus: 'PENDIENTE',
-      calendarSyncIntentos: 0,
-      calendarSyncError: null,
-    },
-    include: CITA_INCLUDE,
+  return prisma.$transaction(async (tx) => {
+    const bookingLock = `lafama:${cita.barberoId}:${fecha}`
+    await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', bookingLock)
+    const disponibilidadActual = await availabilityEngine.getAvailableSlots(
+      cita.barberoId,
+      fecha,
+      calcularDuracionTotal(cita.servicios.map((item) => item.servicio)),
+      { excludeAppointmentId: cita.id }
+    )
+    if (!disponibilidadActual.includes(hora)) throw createError(409, 'Ese espacio acaba de ocuparse; elige otro')
+    return tx.cita.update({
+      where: { id: cita.id },
+      data: {
+        fecha: new Date(fecha), hora, estado: 'CONFIRMADA',
+        respuestaAsistencia: 'SIN_RESPUESTA',
+        recordatorioEnviadoAt: null, recordatorioIntentadoAt: null,
+        recordatorioIntentos: 0, ultimoErrorRecordatorio: null,
+        calendarSyncStatus: 'PENDIENTE',
+        calendarSyncIntentos: 0,
+        calendarSyncError: null,
+      },
+      include: CITA_INCLUDE,
+    })
   })
 }
 
@@ -648,9 +720,10 @@ const obtenerAgendaBarbero = async ({ barberoId, fecha, servicioId }) => {
   }
   const fin = new Date(inicio.getTime() + 24 * 60 * 60 * 1000)
   const diaSemana = inicio.getUTCDay()
-  const [barbero, horario, descanso, citas] = await Promise.all([
-    prisma.barbero.findUnique({ where: { id: idBarbero }, select: { id: true, nombre: true, activo: true } }),
+  const [barbero, horarioGeneral, horarioPropio, descanso, citas] = await Promise.all([
+    prisma.barbero.findUnique({ where: { id: idBarbero }, select: { id: true, nombre: true, activo: true, aceptaNuevasCitas: true } }),
     prisma.horarioAtencion.findUnique({ where: { diaSemana } }),
+    prisma.horarioBarbero.findUnique({ where: { barberoId_diaSemana: { barberoId: idBarbero, diaSemana } } }),
     prisma.diaDescanso.findFirst({ where: { barberoId: idBarbero, fecha: { gte: inicio, lt: fin } } }),
     prisma.cita.findMany({
       where: { barberoId: idBarbero, fecha: { gte: inicio, lt: fin }, estado: { in: ['PENDIENTE', 'CONFIRMADA', 'COMPLETADA'] } },
@@ -660,6 +733,7 @@ const obtenerAgendaBarbero = async ({ barberoId, fecha, servicioId }) => {
   ])
 
   if (!barbero || !barbero.activo) throw createError(404, 'Barbero no disponible')
+  const horario = horarioPropio && !horarioPropio.usaHorarioGeneral ? horarioPropio : horarioGeneral
 
   let servicio = null
   let horariosDisponibles = []
@@ -680,8 +754,21 @@ const obtenerAgendaBarbero = async ({ barberoId, fecha, servicioId }) => {
   return {
     fecha,
     barbero,
-    horario: horario ? { abierto: horario.abierto, apertura: horario.horaApertura, cierre: horario.horaCierre } : null,
-    descanso: descanso ? { motivo: descanso.motivo || null } : null,
+    horario: {
+      abierto: horario?.abierto ?? true,
+      apertura: horario?.horaApertura || '09:00',
+      cierre: horario?.horaCierre || (diaSemana === 0 ? '16:00' : '21:00'),
+    },
+    aceptaNuevasCitas: barbero.aceptaNuevasCitas,
+    pausa: horarioPropio && !horarioPropio.usaHorarioGeneral && horarioPropio.pausaInicio && horarioPropio.pausaFin
+      ? { inicio: horarioPropio.pausaInicio, fin: horarioPropio.pausaFin }
+      : null,
+    descanso: descanso ? {
+      motivo: descanso.motivo || null,
+      horaInicio: descanso.horaInicio || null,
+      horaFin: descanso.horaFin || null,
+      diaCompleto: !descanso.horaInicio || !descanso.horaFin,
+    } : null,
     servicio,
     horariosDisponibles,
     citas,
@@ -802,6 +889,7 @@ const horasOcupadas = async ({
 
 module.exports = {
   agendar,
+  agendarInvitado,
   listar,
   listarPorFecha,
   listarPorUsuario,

@@ -9,7 +9,7 @@ const logger = require('../config/logger')
  *   next(createError(404, 'No encontrado')) — con statusCode
  */
 const errorHandler = (err, req, res, next) => {
-  const status = err.statusCode || err.status || 500
+  const status = err.statusCode || err.status || (err.name === 'MulterError' ? 400 : 500)
   const message = err.message || 'Error interno del servidor'
 
   logger.error(

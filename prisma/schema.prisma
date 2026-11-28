@@ -14,6 +14,9 @@ model Usuario {
   password                    String
   telefono                    String?
   aceptaRecordatoriosWhatsapp Boolean            @default(false)
+  aceptaPoliticaDatos         Boolean            @default(false)
+  aceptaPoliticaDatosAt       DateTime?
+  versionPoliticaDatos        String?
   rol                         Rol                @default(CLIENTE)
   createdAt                   DateTime           @default(now())
   citas                       Cita[]
@@ -22,18 +25,20 @@ model Usuario {
 }
 
 model Barbero {
-  id           Int           @id @default(autoincrement())
-  nombre       String
-  especialidad String
-  foto         String?
-  activo       Boolean       @default(true)
-  createdAt    DateTime      @default(now())
-  pin          String?
-  descripcion  String?
-  orden        Int           @default(0)
-  citas        Cita[]
-  ventas       Venta[]
-  diasDescanso DiaDescanso[]
+  id                Int              @id @default(autoincrement())
+  nombre            String
+  especialidad      String
+  foto              String?
+  activo            Boolean          @default(true)
+  createdAt         DateTime         @default(now())
+  pin               String?
+  descripcion       String?
+  orden             Int              @default(0)
+  aceptaNuevasCitas Boolean          @default(true)
+  citas             Cita[]
+  ventas            Venta[]
+  diasDescanso      DiaDescanso[]
+  horarios          HorarioBarbero[]
 }
 
 model Servicio {
@@ -114,6 +119,8 @@ model Cita {
   calendarSyncStatus      EstadoSyncCalendario @default(PENDIENTE)
   calendarSyncIntentos    Int                  @default(0)
   calendarSyncError       String?
+  aceptaTerminosAt        DateTime?
+  versionLegal            String?
   nota                    String?
   createdAt               DateTime             @default(now())
   usuarioId               Int
@@ -194,6 +201,30 @@ model ImagenCarrusel {
   createdAt   DateTime @default(now())
 }
 
+/// Medios administrables que aparecen en la sección Ritual de la página pública.
+model RitualMedia {
+  id        Int      @id @default(1)
+  imagenes  String[] @default([])
+  videos    String[] @default([])
+  updatedAt DateTime @updatedAt
+}
+
+model Promocion {
+  id          Int       @id @default(autoincrement())
+  titulo      String
+  descripcion String
+  archivoUrl  String
+  ctaTexto    String    @default("Reserva tu cita")
+  ctaUrl      String    @default("#reservar")
+  activa      Boolean   @default(false)
+  iniciaAt    DateTime?
+  finalizaAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([activa, iniciaAt, finalizaAt])
+}
+
 model Producto {
   id          Int             @id @default(autoincrement())
   nombre      String
@@ -264,14 +295,36 @@ enum EstadoMembresia {
 /// motor de disponibilidad no ofrece ningún horario para ese barbero
 /// ese día, y agendar directamente queda bloqueado.
 model DiaDescanso {
-  id        Int      @id @default(autoincrement())
-  barberoId Int
-  barbero   Barbero  @relation(fields: [barberoId], references: [id])
-  fecha     DateTime
-  motivo    String?
-  createdAt DateTime @default(now())
+  id         Int      @id @default(autoincrement())
+  barberoId  Int
+  barbero    Barbero  @relation(fields: [barberoId], references: [id])
+  fecha      DateTime
+  horaInicio String?
+  horaFin    String?
+  motivo     String?
+  createdAt  DateTime @default(now())
 
   @@unique([barberoId, fecha])
+}
+
+/// Horario semanal individual. Si usaHorarioGeneral=true, el día hereda el
+/// horario de atención global. Si es false, usa el horario y pausa propios.
+model HorarioBarbero {
+  id                Int      @id @default(autoincrement())
+  barberoId         Int
+  diaSemana         Int
+  usaHorarioGeneral Boolean  @default(true)
+  abierto           Boolean  @default(true)
+  horaApertura      String?
+  horaCierre        String?
+  pausaInicio       String?
+  pausaFin          String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  barbero           Barbero  @relation(fields: [barberoId], references: [id], onDelete: Cascade)
+
+  @@unique([barberoId, diaSemana])
+  @@index([barberoId, diaSemana])
 }
 
 /// Fila única (id fijo 1) con interruptores globales del sitio público.
@@ -283,7 +336,7 @@ model Configuracion {
   mostrarMembresias Boolean @default(true)
 }
 
-/// Horario de atención compartido por reservas, WhatsApp y agenda del barbero.
+/// Horario general usado por las reservas web y la agenda del barbero.
 /// diaSemana usa el estándar de JavaScript: domingo=0, lunes=1, ..., sábado=6.
 model HorarioAtencion {
   id           Int     @id @default(autoincrement())

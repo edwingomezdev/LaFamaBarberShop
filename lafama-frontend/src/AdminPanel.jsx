@@ -1,7 +1,13 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { API } from "./services/api";
 
 const getToken = () => localStorage.getItem("admin_token");
+const DIAS_SEMANA = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+const horariosBaseBarbero = () => DIAS_SEMANA.map((_, diaSemana) => ({
+  diaSemana, usaHorarioGeneral: true, abierto: true,
+  horaApertura: "09:00", horaCierre: diaSemana === 0 ? "16:00" : "21:00",
+  pausaInicio: "", pausaFin: "",
+}));
 const fechaBogota = (daysFromToday = 0) => {
   const [year, month, day] = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -20,6 +26,30 @@ const PANEL_CONFIG = {
 const getImageUrl = (img) => {
   if (!img) return "";
   return img.startsWith("/") ? API.replace('/api', '') + img : img;
+};
+
+const optimizarFotoBarbero = async (file) => {
+  if (!file || typeof createImageBitmap !== "function") return file;
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+    const maxSide = 1400;
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) return file;
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", 0.82));
+    if (!blob || blob.size >= file.size) return file;
+    const baseName = file.name.replace(/\.[^.]+$/, "") || "foto-barbero";
+    return new File([blob], `${baseName}.webp`, { type: "image/webp", lastModified: Date.now() });
+  } catch {
+    return file;
+  } finally {
+    bitmap?.close?.();
+  }
 };
 
 const apiFetch = async (path, options = {}) => {
@@ -1581,25 +1611,46 @@ function EstilosCortesPanel({ estilos, onRefresh }) {
 function BarberosPanel({ barberos, onRefresh }) {
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState({ nombre: "", especialidad: "", descripcion: "", foto: "", pin: "", orden: 0 });
+  const [form, setForm] = useState({ nombre: "", especialidad: "", descripcion: "", foto: "", pin: "", orden: 0, aceptaNuevasCitas: true });
   const [archivo, setArchivo] = useState(null);
   const [preview, setPreview] = useState("");
+  const [previewError, setPreviewError] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [diasDescanso, setDiasDescanso] = useState([]);
   const [nuevoDescanso, setNuevoDescanso] = useState({ fecha: "", motivo: "" });
+  const [fotosConError, setFotosConError] = useState({});
+  const [horariosBarbero, setHorariosBarbero] = useState(horariosBaseBarbero);
+  const [cargandoHorario, setCargandoHorario] = useState(false);
 
-  const openCreate = () => { setEditing(null); setForm({ nombre: "", especialidad: "", descripcion: "", foto: "", pin: "", orden: barberos.length }); setPreview(""); setArchivo(null); setError(""); setDiasDescanso([]); setShowModal(true); };
+  useEffect(() => () => {
+    if (preview.startsWith("blob:")) URL.revokeObjectURL(preview);
+  }, [preview]);
+
+  const openCreate = () => { setEditing(null); setForm({ nombre: "", especialidad: "", descripcion: "", foto: "", pin: "", orden: barberos.length, aceptaNuevasCitas: true }); setPreview(""); setPreviewError(false); setArchivo(null); setError(""); setDiasDescanso([]); setHorariosBarbero(horariosBaseBarbero()); setCargandoHorario(false); setShowModal(true); };
   const openEdit = async (b) => {
-    setEditing(b); setForm({ nombre: b.nombre, especialidad: b.especialidad, descripcion: b.descripcion || "", foto: b.foto || "", pin: "", orden: b.orden ?? 0 }); setPreview(b.foto || ""); setArchivo(null); setError(""); setShowModal(true);
-    try { setDiasDescanso(await apiFetch(`/barberos/${b.id}/dias-descanso`)); } catch { setDiasDescanso([]); }
+    setEditing(b); setForm({ nombre: b.nombre, especialidad: b.especialidad, descripcion: b.descripcion || "", foto: b.foto || "", pin: "", orden: b.orden ?? 0, aceptaNuevasCitas: b.aceptaNuevasCitas !== false }); setPreview(b.foto || ""); setPreviewError(false); setArchivo(null); setError(""); setCargandoHorario(true); setShowModal(true);
+    try {
+      const [descansos, horarios] = await Promise.all([
+        apiFetch(`/barberos/${b.id}/dias-descanso`),
+        apiFetch(`/barberos/${b.id}/horarios`),
+      ]);
+      setDiasDescanso(Array.isArray(descansos) ? descansos : []);
+      const guardados = new Map((Array.isArray(horarios) ? horarios : []).map(h => [h.diaSemana, h]));
+      setHorariosBarbero(horariosBaseBarbero().map(base => ({ ...base, ...(guardados.get(base.diaSemana) || {}) })));
+    } catch (e) {
+      setDiasDescanso([]); setHorariosBarbero(horariosBaseBarbero());
+      setError(e.error || "No se pudo cargar el horario del barbero.");
+    } finally { setCargandoHorario(false); }
   };
+
+  const cambiarHorario = (diaSemana, cambios) => setHorariosBarbero(actual => actual.map(h => h.diaSemana === diaSemana ? { ...h, ...cambios } : h));
 
   const agregarDescanso = async () => {
     if (!nuevoDescanso.fecha) return;
     try {
       await apiFetch(`/barberos/${editing.id}/dias-descanso`, { method: "POST", body: JSON.stringify(nuevoDescanso) });
-      setNuevoDescanso({ fecha: "", motivo: "" });
+      setNuevoDescanso({ fecha: "", horaInicio: "", horaFin: "", motivo: "" });
       setDiasDescanso(await apiFetch(`/barberos/${editing.id}/dias-descanso`));
     } catch (e) { setError(e.error || "No se pudo agregar el día de descanso"); }
   };
@@ -1620,39 +1671,53 @@ function BarberosPanel({ barberos, onRefresh }) {
       setLoading(false); return;
     }
     try {
-      const body = { nombre: form.nombre, especialidad: form.especialidad, descripcion: form.descripcion, pin: form.pin, orden: Number(form.orden) || 0 };
+      const fotoOptimizada = archivo ? await optimizarFotoBarbero(archivo) : null;
+      const body = { nombre: form.nombre, especialidad: form.especialidad, descripcion: form.descripcion, pin: form.pin, orden: Number(form.orden) || 0, aceptaNuevasCitas: form.aceptaNuevasCitas };
+      const horariosGuardar = horariosBarbero.map(({ diaSemana, usaHorarioGeneral, abierto, horaApertura, horaCierre, pausaInicio, pausaFin }) => ({
+        diaSemana, usaHorarioGeneral, abierto,
+        horaApertura: horaApertura || null, horaCierre: horaCierre || null,
+        pausaInicio: pausaInicio || null, pausaFin: pausaFin || null,
+      }));
+      let barberoId = editing?.id;
 
       if (editing) {
+        await apiFetch(`/barberos/${editing.id}/horarios`, { method: "PUT", body: JSON.stringify(horariosGuardar) });
         await apiFetch(`/barberos/${editing.id}`, { method: "PUT", body: JSON.stringify(body) });
         // Subir foto si hay
         if (archivo || (form.foto && form.foto !== editing.foto)) {
           const token = getToken();
           const fd = new FormData();
-          if (archivo) fd.append("imagen", archivo);
+          if (fotoOptimizada) fd.append("imagen", fotoOptimizada);
           else fd.append("url", form.foto);
-          await fetch(`${API}/imagenes/barberos/${editing.id}`, {
+          const uploadResponse = await fetch(`${API}/imagenes/barberos/${editing.id}`, {
             method: "PUT",
             headers: { Authorization: `Bearer ${token}` },
             body: fd
           });
+          const uploadResult = await uploadResponse.json().catch(() => ({}));
+          if (!uploadResponse.ok) throw new Error(uploadResult.error || "No se pudo guardar la foto del barbero");
         }
       } else {
         const nuevo = await apiFetch("/barberos", { method: "POST", body: JSON.stringify(body) });
+        barberoId = nuevo.id;
+        await apiFetch(`/barberos/${barberoId}/horarios`, { method: "PUT", body: JSON.stringify(horariosGuardar) });
         if (archivo || form.foto) {
           const token = getToken();
           const fd = new FormData();
-          if (archivo) fd.append("imagen", archivo);
+          if (fotoOptimizada) fd.append("imagen", fotoOptimizada);
           else fd.append("url", form.foto);
-          await fetch(`${API}/imagenes/barberos/${nuevo.id}`, {
+          const uploadResponse = await fetch(`${API}/imagenes/barberos/${nuevo.id}`, {
             method: "PUT",
             headers: { Authorization: `Bearer ${token}` },
             body: fd
           });
+          const uploadResult = await uploadResponse.json().catch(() => ({}));
+          if (!uploadResponse.ok) throw new Error(uploadResult.error || "No se pudo guardar la foto del barbero");
         }
       }
       setShowModal(false); onRefresh();
     } catch (e) {
-      setError(e.error || "Error al guardar");
+      setError(e.message || e.error || "Error al guardar");
     }
     setLoading(false);
   };
@@ -1679,17 +1744,21 @@ function BarberosPanel({ barberos, onRefresh }) {
       <div className="cards-grid">
         {barberos.map((b, i) => (
           <div key={b.id} className="item-card">
+            {(() => {
+              const fotoUrl = b.foto ? getImageUrl(b.foto) : "";
+              const mostrarFoto = fotoUrl && fotosConError[b.id] !== fotoUrl;
+              return (
             <div style={{
               width: 80, height: 80, borderRadius: "50%",
-              backgroundImage: b.foto ? `url(${getImageUrl(b.foto)})` : "none",
-              backgroundSize: "cover", backgroundPosition: "center",
-              background: b.foto ? undefined : "var(--negro3)",
+              overflow: "hidden", background: "var(--negro3)",
               border: "2px solid rgba(192,57,43,0.4)",
               display: "flex", alignItems: "center", justifyContent: "center",
               fontSize: 32, margin: "0 auto 14px"
             }}>
-              {!b.foto && (avatares[i] || "💈")}
+              {mostrarFoto ? <img src={fotoUrl} alt={`Foto de ${b.nombre}`} loading="lazy" decoding="async" onError={() => setFotosConError(p => ({ ...p, [b.id]: fotoUrl }))} style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : (avatares[i] || "💈")}
             </div>
+              );
+            })()}
             <div className="item-card-name">{b.nombre}</div>
             <div className="item-card-sub" style={{ color: "var(--rojo)" }}>{b.especialidad}</div>
             {b.descripcion && <div style={{ fontSize: 12, color: "var(--gris)", marginTop: 6, fontStyle: "italic", textAlign: "center" }}>{b.descripcion}</div>}
@@ -1706,7 +1775,7 @@ function BarberosPanel({ barberos, onRefresh }) {
 
       {showModal && (
         <div className="modal-overlay" onClick={() => setShowModal(false)}>
-          <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 520 }}>
+          <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 760, maxHeight: "88vh", overflowY: "auto" }}>
             <button className="modal-close" onClick={() => setShowModal(false)}>✕</button>
             <div className="modal-title">{editing ? "Editar Barbero" : "Nuevo Barbero"}</div>
 
@@ -1727,38 +1796,83 @@ function BarberosPanel({ barberos, onRefresh }) {
               value={form.pin} onChange={e => setForm(p => ({ ...p, pin: e.target.value.replace(/\D/g, "") }))}
               style={{ fontSize: 24, letterSpacing: 8, textAlign: "center" }} />
 
+            <label style={{ display: "flex", alignItems: "center", gap: 10, margin: "14px 0", color: "var(--blanco)", fontSize: 13 }}>
+              <input type="checkbox" checked={form.aceptaNuevasCitas} onChange={e => setForm(p => ({ ...p, aceptaNuevasCitas: e.target.checked }))} />
+              Aceptar nuevas reservas en la página
+            </label>
+            <p style={{ color: "var(--gris)", fontSize: 11, margin: "-6px 0 14px" }}>Al pausarlo se ocultan sus espacios nuevos; las citas ya agendadas se conservan.</p>
+
+            <div style={{ margin: "18px 0", padding: 14, border: "1px solid rgba(255,255,255,0.08)", background: "var(--negro2)" }}>
+              <label className="field-label">Horario semanal del barbero</label>
+              <p style={{ color: "var(--gris)", fontSize: 12, marginBottom: 12 }}>Puedes heredar el horario general o definir jornada y almuerzo para cada día.</p>
+              {cargandoHorario ? <div style={{ color: "var(--gris)", fontSize: 12 }}>Cargando horarios…</div> : horariosBarbero.map(h => (
+                <div key={h.diaSemana} style={{ padding: "10px 0", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                    <strong style={{ minWidth: 92, fontSize: 13 }}>{DIAS_SEMANA[h.diaSemana]}</strong>
+                    <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--gris)" }}>
+                      <input type="checkbox" checked={h.usaHorarioGeneral} onChange={e => cambiarHorario(h.diaSemana, { usaHorarioGeneral: e.target.checked })} />
+                      Usar horario general
+                    </label>
+                    {!h.usaHorarioGeneral && <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--gris)" }}>
+                      <input type="checkbox" checked={h.abierto} onChange={e => cambiarHorario(h.diaSemana, { abierto: e.target.checked })} />
+                      Atiende este día
+                    </label>}
+                  </div>
+                  {!h.usaHorarioGeneral && h.abierto && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(115px,1fr))", gap: 8, marginTop: 9 }}>
+                    <label style={{ color: "var(--gris)", fontSize: 10 }}>Abre<input className="input" type="time" value={h.horaApertura || ""} onChange={e => cambiarHorario(h.diaSemana, { horaApertura: e.target.value })} /></label>
+                    <label style={{ color: "var(--gris)", fontSize: 10 }}>Cierra<input className="input" type="time" value={h.horaCierre || ""} onChange={e => cambiarHorario(h.diaSemana, { horaCierre: e.target.value })} /></label>
+                    <label style={{ color: "var(--gris)", fontSize: 10 }}>Inicio almuerzo<input className="input" type="time" value={h.pausaInicio || ""} onChange={e => cambiarHorario(h.diaSemana, { pausaInicio: e.target.value })} /></label>
+                    <label style={{ color: "var(--gris)", fontSize: 10 }}>Fin almuerzo<input className="input" type="time" value={h.pausaFin || ""} onChange={e => cambiarHorario(h.diaSemana, { pausaFin: e.target.value })} /></label>
+                  </div>}
+                  {!h.usaHorarioGeneral && !h.abierto && <p style={{ color: "var(--gris)", fontSize: 11, margin: "8px 0 0" }}>Día de descanso semanal</p>}
+                </div>
+              ))}
+            </div>
+
             <label className="field-label">Foto — URL de internet</label>
             <input className="input" placeholder="https://..." value={form.foto}
-              onChange={e => { setForm(p => ({ ...p, foto: e.target.value })); setPreview(e.target.value); setArchivo(null); }} />
+              onChange={e => { setForm(p => ({ ...p, foto: e.target.value })); setPreview(e.target.value); setPreviewError(false); setArchivo(null); }} />
 
             <label className="field-label" style={{ marginTop: 12 }}>O subir desde computador</label>
-            <input type="file" accept="image/*"
-              onChange={e => { const f = e.target.files[0]; if (f) { setArchivo(f); setPreview(URL.createObjectURL(f)); setForm(p => ({ ...p, foto: "" })); } }}
+            <input type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+              onChange={e => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                if (!['image/jpeg', 'image/png', 'image/webp'].includes(f.type)) { setError("La foto debe ser JPG, PNG o WEBP."); e.target.value = ""; return; }
+                if (f.size > 12 * 1024 * 1024) { setError("La foto debe pesar máximo 12 MB."); e.target.value = ""; return; }
+                setError(""); setPreviewError(false); setArchivo(f); setPreview(URL.createObjectURL(f)); setForm(p => ({ ...p, foto: "" }));
+              }}
               style={{ color: "var(--gris)", fontSize: 12, marginTop: 8, marginBottom: 12 }} />
+            <div style={{ color: "var(--gris)", fontSize: 11, marginBottom: 12 }}>JPG, PNG o WEBP · máximo 12 MB. La foto se optimiza automáticamente para la web.</div>
 
-            {preview && (
+            {preview && !previewError && (
               <div style={{
                 width: 100, height: 100, borderRadius: "50%",
-                backgroundImage: `url(${preview})`, backgroundSize: "cover", backgroundPosition: "center",
+                overflow: "hidden",
                 border: "2px solid var(--rojo)", margin: "0 auto 16px"
-              }} />
+              }}><img src={getImageUrl(preview)} alt="Previsualización de la foto del barbero" onError={() => setPreviewError(true)} style={{ width: "100%", height: "100%", objectFit: "cover" }} /></div>
             )}
+            {previewError && <div className="error-msg">No se pudo cargar esa foto. Revisa la URL o sube el archivo desde tu computador.</div>}
 
             {editing && (
               <div style={{ marginTop: 20, paddingTop: 20, borderTop: "1px solid rgba(255,255,255,0.08)" }}>
-                <label className="field-label">Días de descanso (vacaciones, incapacidad, etc.)</label>
+                <label className="field-label">Bloqueos por fecha</label>
                 <div style={{ fontSize: 12, color: "var(--gris)", marginBottom: 12 }}>
-                  Mientras un día esté aquí, ese barbero no aparece disponible para agendar ese día — ni en la web ni en WhatsApp.
+                  Deja las horas vacías para bloquear el día completo; indica ambas para bloquear solo una franja. No se permite bloquear citas ya agendadas.
                 </div>
-                <div className="descanso-row">
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(125px,1fr))", gap: 8, marginBottom: 10 }}>
                   <input className="input" type="date" style={{ marginBottom: 0 }} value={nuevoDescanso.fecha} onChange={e => setNuevoDescanso(p => ({ ...p, fecha: e.target.value }))} />
+                  <input className="input" type="time" aria-label="Hora inicial del bloqueo" style={{ marginBottom: 0 }} value={nuevoDescanso.horaInicio || ""} onChange={e => setNuevoDescanso(p => ({ ...p, horaInicio: e.target.value }))} />
+                  <input className="input" type="time" aria-label="Hora final del bloqueo" style={{ marginBottom: 0 }} value={nuevoDescanso.horaFin || ""} onChange={e => setNuevoDescanso(p => ({ ...p, horaFin: e.target.value }))} />
                   <input className="input" style={{ marginBottom: 0 }} placeholder="Motivo (opcional)" value={nuevoDescanso.motivo} onChange={e => setNuevoDescanso(p => ({ ...p, motivo: e.target.value }))} />
+                </div>
+                <div style={{ marginBottom: 10 }}>
                   <button className="btn-sm btn-edit" onClick={agregarDescanso} style={{ flexShrink: 0 }}>+ Agregar</button>
                 </div>
                 {diasDescanso.length === 0 && <div style={{ fontSize: 12, color: "var(--gris)" }}>Sin días de descanso registrados.</div>}
                 {diasDescanso.map(d => (
                   <div key={d.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: "1px solid rgba(255,255,255,0.04)", fontSize: 13 }}>
-                    <span>{new Date(d.fecha).toLocaleDateString("es-CO", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })} {d.motivo && `— ${d.motivo}`}</span>
+                    <span>{new Date(d.fecha).toLocaleDateString("es-CO", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}{d.horaInicio && ` · ${d.horaInicio}–${d.horaFin}`} {d.motivo && `— ${d.motivo}`}</span>
                     <button className="btn-sm btn-delete" onClick={() => quitarDescanso(d.id)}>Quitar</button>
                   </div>
                 ))}
@@ -1768,7 +1882,7 @@ function BarberosPanel({ barberos, onRefresh }) {
             {error && <div className="error-msg">{error}</div>}
             <div className="modal-actions">
               <button className="btn-full secondary" onClick={() => setShowModal(false)}>Cancelar</button>
-              <button className="btn-full primary" onClick={save} disabled={loading}>{loading ? "Guardando..." : "Guardar"}</button>
+              <button className="btn-full primary" onClick={save} disabled={loading || cargandoHorario}>{loading ? "Guardando..." : "Guardar"}</button>
             </div>
           </div>
         </div>
@@ -1781,115 +1895,147 @@ function BarberosPanel({ barberos, onRefresh }) {
 
 
 // ── WHATSAPP ──
-function WhatsAppPanel() {
-  return (
-    <div>
-      <div className="section-header">
-        <div className="section-title">WhatsApp Integration</div>
-      </div>
+function RitualPanel() {
+  const [media, setMedia] = useState({ imagenes: [], videos: [] });
+  const [archivo, setArchivo] = useState(null);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
 
-      <div className="wa-card">
-        <div className="wa-header">
-          <div className="wa-icon">📱</div>
-          <div>
-            <div className="wa-title">Twilio WhatsApp API</div>
-            <div className="wa-sub">Envía mensajes automáticos a tus clientes al confirmar, recordar o cancelar citas</div>
-          </div>
-        </div>
+  const cargar = async () => setMedia(await apiFetch("/imagenes/ritual"));
+  useEffect(() => {
+    // Carga inicial desde la API; actualiza el estado al resolverse la petición.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    cargar().catch(e => setError(e.error || "No se pudo cargar el contenido de Ritual"));
+  }, []);
 
-        <div className="wa-steps">
-          <div className="wa-step">
-            <div className="wa-step-num">01</div>
-            <div className="wa-step-title">Crear cuenta Twilio</div>
-            <div className="wa-step-desc">Ve a twilio.com, crea tu cuenta gratuita y activa el sandbox de WhatsApp.</div>
-          </div>
-          <div className="wa-step">
-            <div className="wa-step-num">02</div>
-            <div className="wa-step-title">Instalar el paquete</div>
-            <div className="wa-step-desc">En tu proyecto backend ejecuta el comando de instalación de Twilio.</div>
-          </div>
-          <div className="wa-step">
-            <div className="wa-step-num">03</div>
-            <div className="wa-step-title">Agregar credenciales</div>
-            <div className="wa-step-desc">Copia tu Account SID y Auth Token al archivo .env de tu proyecto.</div>
-          </div>
-          <div className="wa-step">
-            <div className="wa-step-num">04</div>
-            <div className="wa-step-title">Integrar al backend</div>
-            <div className="wa-step-desc">Agrega la función de envío en los controladores de citas.</div>
-          </div>
-        </div>
-      </div>
+  const subir = async () => {
+    if (!archivo) return;
+    setSaving(true); setError("");
+    try {
+      const formData = new FormData();
+      formData.append("archivo", archivo);
+      const response = await fetch(`${API}/imagenes/ritual`, { method: "POST", headers: { Authorization: `Bearer ${getToken()}` }, body: formData });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "No se pudo subir el archivo");
+      setMedia(result); setArchivo(null);
+      const input = document.getElementById("ritual-media-file");
+      if (input) input.value = "";
+    } catch (e) { setError(e.message); }
+    finally { setSaving(false); }
+  };
 
-      <div className="wa-card">
-        <div className="section-title" style={{ fontSize: 20, marginBottom: 16 }}>Paso 1 — Instalar Twilio</div>
-        <p style={{ color: "var(--gris)", fontSize: 13, marginBottom: 12 }}>En la terminal de tu proyecto backend:</p>
-        <div className="wa-code">npm install twilio</div>
-      </div>
+  const eliminar = async (tipo, index) => {
+    if (!window.confirm("¿Quitar este archivo de la sección Ritual?")) return;
+    try { setMedia(await apiFetch(`/imagenes/ritual/${tipo}/${index}`, { method: "DELETE" })); }
+    catch (e) { setError(e.error || "No se pudo quitar el archivo"); }
+  };
 
-      <div className="wa-card">
-        <div className="section-title" style={{ fontSize: 20, marginBottom: 16 }}>Paso 2 — Agregar al .env</div>
-        <div className="wa-code">{`TWILIO_ACCOUNT_SID=ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-TWILIO_AUTH_TOKEN=your_auth_token_here
-TWILIO_WHATSAPP_FROM=whatsapp:+14155238886`}</div>
-      </div>
-
-      <div className="wa-card">
-        <div className="section-title" style={{ fontSize: 20, marginBottom: 16 }}>Paso 3 — Crear el servicio</div>
-        <p style={{ color: "var(--gris)", fontSize: 13, marginBottom: 4 }}>Crea el archivo <code style={{ color: "var(--rojo)" }}>src/services/whatsapp.service.js</code></p>
-        <div className="wa-code">{`const twilio = require('twilio')
-
-const client = twilio(
-  process.env.TWILIO_ACCOUNT_SID,
-  process.env.TWILIO_AUTH_TOKEN
-)
-
-const enviarConfirmacion = async (telefono, cita) => {
-  await client.messages.create({
-    from: process.env.TWILIO_WHATSAPP_FROM,
-    to: \`whatsapp:+57\${telefono}\`,
-    body: \`✂️ *La Fama Barber — ALL STARS*\\n\\n
-¡Hola! Tu cita ha sido *confirmada*.\\n
-📅 Fecha: \${new Date(cita.fecha).toLocaleDateString('es-CO')}\\n
-🕐 Hora: \${cita.hora}\\n
-💈 Barbero: \${cita.barbero.nombre}\\n
-\\nTe esperamos. ¡Hasta pronto!\`
-  })
-}
-
-const enviarRecordatorio = async (telefono, cita) => {
-  await client.messages.create({
-    from: process.env.TWILIO_WHATSAPP_FROM,
-    to: \`whatsapp:+57\${telefono}\`,
-    body: \`⏰ *Recordatorio — La Fama Barber*\\n\\n
-Tu cita es *mañana*:\\n
-📅 \${new Date(cita.fecha).toLocaleDateString('es-CO')} a las \${cita.hora}\\n
-💈 Con: \${cita.barbero.nombre}\\n
-\\nSi necesitas cancelar, hazlo con anticipación.\`
-  })
-}
-
-module.exports = { enviarConfirmacion, enviarRecordatorio }`}</div>
-      </div>
-
-      <div className="wa-card">
-        <div className="section-title" style={{ fontSize: 20, marginBottom: 16 }}>Paso 4 — Usarlo en el controlador de citas</div>
-        <p style={{ color: "var(--gris)", fontSize: 13, marginBottom: 4 }}>En <code style={{ color: "var(--rojo)" }}>src/controllers/citas.controller.js</code> agrega esto al cambiar estado a CONFIRMADA:</p>
-        <div className="wa-code">{`const { enviarConfirmacion } = require('../services/whatsapp.service')
-
-// Dentro de cambiarEstado, cuando estado === 'CONFIRMADA':
-if (estado === 'CONFIRMADA' && cita.usuario?.telefono) {
-  await enviarConfirmacion(cita.usuario.telefono, cita)
-}`}</div>
-
-        <a className="wa-btn" href="https://www.twilio.com/try-twilio" target="_blank" rel="noreferrer">
-          📱 Crear cuenta Twilio gratis
-        </a>
-      </div>
+  const url = (value) => getImageUrl(value);
+  return <div>
+    <div className="section-header"><div><div className="section-title">Ritual · Fotos y videos</div><p style={{ color: "var(--gris)", fontSize: 13 }}>Administra los medios de la página principal. En local se guardan en <code>src/uploads</code>; en Railway deben guardarse en el volumen apuntado por <code>UPLOADS_DIR</code>.</p></div></div>
+    <div className="wa-card">
+      <label className="field-label">Agregar imagen o video</label>
+      <input id="ritual-media-file" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime" onChange={e => setArchivo(e.target.files?.[0] || null)} style={{ color: "var(--gris)", display: "block", margin: "10px 0" }} />
+      <div style={{ color: "var(--gris)", fontSize: 12, marginBottom: 12 }}>Hasta 3 imágenes JPG, PNG o WEBP (12 MB cada una) y 6 videos MP4, WEBM o MOV (100 MB cada uno).</div>
+      <button className="btn-primary" disabled={!archivo || saving} onClick={subir}>{saving ? "Subiendo…" : "Subir archivo"}</button>
+      {error && <div className="error-msg">{error}</div>}
     </div>
-  );
+    <div className="wa-card"><div className="section-title" style={{ fontSize: 20, marginBottom: 16 }}>Imágenes ({media.imagenes.length}/3)</div>
+      <div className="cards-grid">{media.imagenes.map((src, index) => <div className="item-card" key={`${src}-${index}`}><img src={url(src)} alt={`Ritual ${index + 1}`} style={{ width: "100%", height: 150, objectFit: "cover" }} /><button className="btn-sm btn-delete" style={{ marginTop: 12 }} onClick={() => eliminar("imagenes", index)}>Quitar</button></div>)}</div>
+      {!media.imagenes.length && <p style={{ color: "var(--gris)" }}>Se mostrarán las imágenes predeterminadas mientras no agregues fotos propias.</p>}
+    </div>
+    <div className="wa-card"><div className="section-title" style={{ fontSize: 20, marginBottom: 16 }}>Videos ({media.videos.length}/6)</div>
+      <div className="cards-grid">{media.videos.map((src, index) => <div className="item-card" key={`${src}-${index}`}><video src={url(src)} controls muted playsInline style={{ width: "100%", height: 150, objectFit: "cover" }} /><button className="btn-sm btn-delete" style={{ marginTop: 12 }} onClick={() => eliminar("videos", index)}>Quitar</button></div>)}</div>
+      {!media.videos.length && <p style={{ color: "var(--gris)" }}>Se mostrarán los videos incluidos con la página mientras no agregues videos propios.</p>}
+    </div>
+  </div>;
 }
 
+function PromocionesPanel() {
+  const [promociones, setPromociones] = useState([]);
+  const [archivo, setArchivo] = useState(null);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({
+    titulo: "Esta Navidad, regala un nuevo estilo",
+    descripcion: "Regálate un corte impecable esta Navidad. Elige tu horario y reserva en línea.",
+    ctaTexto: "Reservar cita",
+    ctaUrl: "#reservar",
+    activa: true,
+    iniciaAt: "",
+    finalizaAt: "",
+  });
+
+  const cargar = async () => setPromociones(await apiFetch("/promociones/admin"));
+  useEffect(() => {
+    // Carga inicial desde la API; actualiza el estado al resolverse la petición.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    cargar().catch(e => setError(e.error || "No se pudieron cargar las promociones"));
+  }, []);
+
+  const crear = async (e) => {
+    e.preventDefault();
+    const formElement = e.currentTarget;
+    if (!archivo) return setError("Selecciona una imagen o GIF para la publicación.");
+    setSaving(true); setError("");
+    try {
+      const body = new FormData();
+      Object.entries(form).forEach(([key, value]) => body.append(key, String(value)));
+      body.append("archivo", archivo);
+      const response = await fetch(`${API}/promociones`, { method: "POST", headers: { Authorization: `Bearer ${getToken()}` }, body });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "No se pudo guardar la promoción");
+      setArchivo(null);
+      formElement.reset();
+      setForm({ titulo: "", descripcion: "", ctaTexto: "Reservar cita", ctaUrl: "#reservar", activa: true, iniciaAt: "", finalizaAt: "" });
+      await cargar();
+    } catch (err) { setError(err.message); }
+    finally { setSaving(false); }
+  };
+
+  const cambiarEstado = async (promo) => {
+    try { await apiFetch(`/promociones/${promo.id}`, { method: "PATCH", body: JSON.stringify({ activa: !promo.activa }) }); await cargar(); }
+    catch (e) { setError(e.error || "No se pudo actualizar la promoción"); }
+  };
+
+  const eliminar = async (promo) => {
+    if (!window.confirm(`¿Eliminar la promoción “${promo.titulo}”?`)) return;
+    try { await apiFetch(`/promociones/${promo.id}`, { method: "DELETE" }); await cargar(); }
+    catch (e) { setError(e.error || "No se pudo eliminar la promoción"); }
+  };
+
+  return <div>
+    <div className="section-header"><div><div className="section-title">Promociones de temporada</div><p style={{ color: "var(--gris)", fontSize: 13 }}>Publica campañas en el inicio. Para el banner horizontal recomendamos 1600 × 520 px (relación 3:1), con el texto importante lejos de los bordes. Acepta JPG, PNG, WEBP y GIF; en Railway los archivos requieren el volumen configurado en <code>UPLOADS_DIR</code>.</p></div></div>
+    <form className="wa-card" onSubmit={crear}>
+      <div className="section-title" style={{ fontSize: 20, marginBottom: 16 }}>Nueva publicación</div>
+      <label className="field-label">Título</label>
+      <input className="input" required maxLength={90} value={form.titulo} onChange={e => setForm(p => ({ ...p, titulo: e.target.value }))} placeholder="Ej.: Esta Navidad, regala un nuevo estilo" />
+      <label className="field-label" style={{ marginTop: 12 }}>Mensaje</label>
+      <textarea className="input" required maxLength={260} rows={3} value={form.descripcion} onChange={e => setForm(p => ({ ...p, descripcion: e.target.value }))} placeholder="Texto breve para tus clientes" />
+      <div className="form-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 12, marginTop: 12 }}>
+        <div><label className="field-label">Texto del botón</label><input className="input" maxLength={35} value={form.ctaTexto} onChange={e => setForm(p => ({ ...p, ctaTexto: e.target.value }))} /></div>
+        <div><label className="field-label">Destino</label><input className="input" value={form.ctaUrl} onChange={e => setForm(p => ({ ...p, ctaUrl: e.target.value }))} placeholder="#reservar o https://…" /></div>
+        <div><label className="field-label">Mostrar desde</label><input className="input" type="date" value={form.iniciaAt} onChange={e => setForm(p => ({ ...p, iniciaAt: e.target.value }))} /></div>
+        <div><label className="field-label">Mostrar hasta</label><input className="input" type="date" value={form.finalizaAt} onChange={e => setForm(p => ({ ...p, finalizaAt: e.target.value }))} /></div>
+      </div>
+      <label className="field-label" style={{ marginTop: 14 }}>Imagen o GIF (máx. 15 MB)</label>
+      <input type="file" required accept="image/jpeg,image/png,image/webp,image/gif" onChange={e => setArchivo(e.target.files?.[0] || null)} style={{ color: "var(--gris)", display: "block", margin: "10px 0" }} />
+      <label style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--gris)", fontSize: 13, margin: "12px 0" }}><input type="checkbox" checked={form.activa} onChange={e => setForm(p => ({ ...p, activa: e.target.checked }))} /> Activar publicación al guardarla</label>
+      {error && <div className="error-msg">{error}</div>}
+      <button className="btn-primary" type="submit" disabled={saving}>{saving ? "Publicando…" : "Guardar publicación"}</button>
+    </form>
+    <div className="wa-card"><div className="section-title" style={{ fontSize: 20, marginBottom: 16 }}>Publicaciones guardadas</div>
+      {!promociones.length && <p style={{ color: "var(--gris)" }}>Aún no hay publicaciones.</p>}
+      <div className="cards-grid">{promociones.map(promo => <article className="item-card" key={promo.id}>
+        <img src={getImageUrl(promo.archivoUrl)} alt="" style={{ width: "100%", height: 170, objectFit: "cover" }} />
+        <div style={{ padding: 12 }}><strong>{promo.titulo}</strong><p style={{ color: "var(--gris)", fontSize: 13 }}>{promo.descripcion}</p>
+          <span style={{ color: promo.activa ? "#42c77a" : "var(--gris)", fontSize: 12 }}>{promo.activa ? "Activa" : "Pausada"}</span>
+          <div style={{ display: "flex", gap: 8, marginTop: 12 }}><button className="btn-sm btn-edit" onClick={() => cambiarEstado(promo)}>{promo.activa ? "Pausar" : "Activar"}</button><button className="btn-sm btn-delete" onClick={() => eliminar(promo)}>Eliminar</button></div>
+        </div>
+      </article>)}</div>
+    </div>
+  </div>;
+}
 
 function GaleriaPanel({ servicios, onRefresh }) {
   const [tab, setTab] = useState("carrusel");
@@ -1912,7 +2058,11 @@ function GaleriaPanel({ servicios, onRefresh }) {
     setLoading(false);
   };
 
-  useEffect(() => { loadCarrusel(); }, []);
+  useEffect(() => {
+    // Carga inicial asíncrona del carrusel administrable.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadCarrusel();
+  }, []);
 
   const handleArchivo = (e) => {
     const file = e.target.files[0];
@@ -2667,7 +2817,11 @@ function ConfiguracionPanel() {
     catch (error) { console.error('No se pudieron cargar los horarios:', error); }
   };
 
-  useEffect(() => { load(); loadCalendar(); loadHours(); }, []);
+  useEffect(() => {
+    // Sincroniza al abrir el panel la configuración, calendario y horarios remotos.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load(); loadCalendar(); loadHours();
+  }, []);
 
   const updateHour = (day, changes) => setHorarios((current) => current.map((item) => item.diaSemana === day ? { ...item, ...changes } : item));
   const saveHours = async () => {
@@ -2716,7 +2870,7 @@ function ConfiguracionPanel() {
       <ConfiguracionSwitch campo="mostrarMembresias" titulo="Membresías" desc="Si lo apagas, se oculta el link 'Membresías' del menú y la página /membresias redirige al inicio." config={config} saving={saving} onToggle={toggle} />
       <div style={{ background: 'var(--negro2)', border: '1px solid rgba(255,255,255,0.08)', padding: 24, marginTop: 24 }}>
         <div style={{ fontFamily: "'Barlow Condensed', sans-serif", fontSize: 18, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>Horario semanal de reservas</div>
-        <p style={{ color: 'var(--gris)', fontSize: 13, marginBottom: 16 }}>Estos horarios controlan los espacios disponibles para reservas web y WhatsApp.</p>
+        <p style={{ color: 'var(--gris)', fontSize: 13, marginBottom: 16 }}>Estos horarios controlan los espacios disponibles para las reservas de la página web.</p>
         {horarios.map((item) => <div key={item.diaSemana} style={{ display: 'grid', gridTemplateColumns: 'minmax(100px,1fr) auto auto auto', alignItems: 'center', gap: 12, padding: '10px 0', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
           <span>{['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'][item.diaSemana]}</span>
           <label style={{ color: 'var(--gris)', fontSize: 12 }}><input type="checkbox" checked={item.abierto} onChange={(event) => updateHour(item.diaSemana, { abierto: event.target.checked })} /> Abierto</label>
@@ -2779,25 +2933,33 @@ export default function AdminPanel({ panel = "admin" }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [usuarios, setUsuarios] = useState([]);
   const [sessionToast, setSessionToast] = useState(null);
+  const [citaAlert, setCitaAlert] = useState('');
+  const previousStatusesRef = useRef(null);
 
   // Al cambiar entre rutas de panel, muestra siempre su módulo permitido.
   // El panel cambia al navegar entre rutas y debe empezar en su página inicial.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { setPage(panelConfig.initialPage); }, [panelConfig.initialPage]);
+  useEffect(() => {
+    // Al cambiar de panel se reinicia su vista inicial según el rol.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPage(panelConfig.initialPage);
+  }, [panelConfig.initialPage]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
       if (panel === "recepcion") {
         const citasRecepcion = await apiFetch("/citas");
+        if (!Array.isArray(citasRecepcion)) throw new Error("Formato inválido al cargar la agenda");
         setCitas(citasRecepcion);
       } else if (panel === "admin") {
         const [c, s, b, e] = await Promise.all([
           apiFetch("/citas"), apiFetch("/servicios"), apiFetch("/barberos"), apiFetch("/estilos-cortes"),
         ]);
+        if (![c, s, b, e].every(Array.isArray)) throw new Error("El servidor devolvió datos con un formato inesperado");
         setCitas(c); setServicios(s); setBarberos(b); setEstilos(e);
       }
     } catch (e) {
+      console.error("No se pudieron cargar los datos del panel:", e);
       if (e.error === 'Token inválido' || e.error === 'No autorizado') {
         localStorage.removeItem("admin_token");
         localStorage.removeItem("admin_user");
@@ -2808,7 +2970,7 @@ export default function AdminPanel({ panel = "admin" }) {
     if (panel === "admin") {
       try {
         const u = await apiFetch("/auth/usuarios");
-        setUsuarios(u);
+        if (Array.isArray(u)) setUsuarios(u);
       } catch (error) {
         console.error("No se pudieron cargar los usuarios:", error);
       }
@@ -2823,6 +2985,33 @@ export default function AdminPanel({ panel = "admin" }) {
       loadData();
     }
   }, [user, loadData, panelConfig.roles]);
+
+  useEffect(() => {
+    if (!user || user.rol !== 'ADMIN' || panel !== 'admin') return undefined;
+    let activo = true;
+    const revisarCancelaciones = async () => {
+      try {
+        const actuales = await apiFetch('/citas');
+        if (!activo || !Array.isArray(actuales)) return;
+        const anteriores = previousStatusesRef.current;
+        if (anteriores) {
+          const canceladas = actuales.filter(c => ['PENDIENTE', 'CONFIRMADA'].includes(anteriores.get(c.id)) && c.estado === 'CANCELADA');
+          if (canceladas.length) {
+            const c = canceladas[0];
+            setCitaAlert(`Cita cancelada: ${c.usuario?.nombre || 'Cliente'} · ${c.hora} · ${c.barbero?.nombre || 'Barbero'}`);
+            setTimeout(() => setCitaAlert(''), 8000);
+          }
+        }
+        previousStatusesRef.current = new Map(actuales.map(c => [c.id, c.estado]));
+        setCitas(actuales);
+      } catch {
+        // Un error de un ciclo de sondeo no debe cerrar la sesión ni interrumpir el panel.
+      }
+    };
+    revisarCancelaciones();
+    const timer = setInterval(revisarCancelaciones, 15000);
+    return () => { activo = false; clearInterval(timer); };
+  }, [user, panel]);
 
   /* const logout = () => {
     localStorage.removeItem("token");
@@ -2856,6 +3045,8 @@ export default function AdminPanel({ panel = "admin" }) {
     { id: "personal", icon: "👥", label: "Personal" },
     { id: "membresias", icon: "⭐", label: "Membresías" },
     { id: "galeria", icon: "🖼", label: "Galería" },
+    { id: "ritual", icon: "🎬", label: "Ritual" },
+    { id: "promociones", icon: "🎁", label: "Promociones" },
     { id: "whatsapp", icon: "📱", label: "WhatsApp" },
     { id: "configuracion", icon: "⚙", label: "Configuración" },
   ];
@@ -2871,6 +3062,8 @@ export default function AdminPanel({ panel = "admin" }) {
     personal: "Personal",
     membresias: "Membresías",
     galeria: "Galería & Imágenes",
+    ritual: "Ritual · Fotos y videos",
+    promociones: "Promociones de temporada",
     whatsapp: "WhatsApp",
     configuracion: "Configuración"
   };
@@ -2878,6 +3071,7 @@ export default function AdminPanel({ panel = "admin" }) {
     <>
       <style>{styles}</style>
       <div className="admin-layout">
+        {citaAlert && <div role="status" aria-live="polite" style={{ position: 'fixed', zIndex: 1000, top: 18, right: 20, maxWidth: 'min(420px, calc(100vw - 40px))', padding: '14px 18px', background: '#18120f', color: '#f3d7d2', border: '1px solid rgba(192,57,43,.7)', boxShadow: '0 8px 30px #0009' }}>{citaAlert}</div>}
         <aside className={`sidebar ${menuOpen ? 'sidebar-open' : ''}`}>
           <div className="sidebar-logo">
             <div className="sidebar-logo-text">LA <span>FAMA</span></div>
@@ -2944,7 +3138,9 @@ export default function AdminPanel({ panel = "admin" }) {
                 {page === "personal" && <PersonalPanel />}
                 {page === "membresias" && <MembresiasPanel usuarios={usuarios} onRefresh={loadData} />}
                 {page === "galeria" && <GaleriaPanel servicios={servicios} onRefresh={loadData} />}
-                {page === "whatsapp" && <WhatsAppPanel />}
+                {page === "ritual" && <RitualPanel />}
+                {page === "promociones" && <PromocionesPanel />}
+                {page === "whatsapp" && <WhatsAppMetaPanel />}
                 {page === "configuracion" && <ConfiguracionPanel />}
               </>
             )}

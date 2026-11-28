@@ -98,12 +98,18 @@ export default function RecepcionPanel() {
       // Solo avisamos de citas nuevas cuando estamos viendo el día de hoy,
       // ya que es el único día donde "nueva cita" tiene sentido operativo.
       const esHoy = fechaAgenda === fechaHoyBogota();
-      if (esHoy && !primeraCargaRef.current) {
+      if (!primeraCargaRef.current) {
         const prevIds = new Set(prevAgendaRef.current.map(c => c.id));
-        const nuevas = dataAgenda.filter(c => !prevIds.has(c.id));
+        const anteriores = new Map(prevAgendaRef.current.map(c => [c.id, c]));
+        const nuevas = esHoy ? dataAgenda.filter(c => !prevIds.has(c.id)) : [];
+        const canceladas = dataAgenda.filter(c => anteriores.has(c.id) && anteriores.get(c.id).estado !== 'CANCELADA' && c.estado === 'CANCELADA');
         if (nuevas.length > 0) {
           playNotificationSound();
           nuevas.forEach(c => mostrarToast(`Nueva cita: ${c.usuario?.nombre} · ${c.hora} · ${c.barbero?.nombre}`));
+        }
+        if (canceladas.length > 0) {
+          playNotificationSound();
+          canceladas.forEach(c => mostrarToast(`Cita cancelada: ${c.usuario?.nombre} · ${c.hora} · ${c.barbero?.nombre}`, 'error'));
         }
       }
       prevAgendaRef.current = dataAgenda;
@@ -124,6 +130,8 @@ export default function RecepcionPanel() {
 
   useEffect(() => {
     primeraCargaRef.current = true;
+    // La agenda se consulta al iniciar y luego se refresca en segundo plano.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (token) cargarDatos();
     const intervalo = setInterval(() => { if (token) cargarDatos(); }, 15000);
     return () => clearInterval(intervalo);

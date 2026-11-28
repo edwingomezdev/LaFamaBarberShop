@@ -18,6 +18,7 @@ const envSchema = z.object({
   WHATSAPP_VERIFY_TOKEN: z.string().optional(),
   WHATSAPP_ACCESS_TOKEN: z.string().optional(),
   WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
+  WHATSAPP_AUTOMATION_ENABLED: z.enum(['true', 'false']).default('false'),
   GRAPH_API_VERSION: z.string().default('v23.0'),
   WHATSAPP_REMINDER_TEMPLATE_NAME: z.string().optional(),
   WHATSAPP_REMINDER_LANGUAGE: z.string().default('es_CO'),

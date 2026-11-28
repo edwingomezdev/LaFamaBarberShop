@@ -24,6 +24,7 @@ const serviciosRoutes = require('./routes/servicios.routes')
 const barberosRoutes  = require('./routes/barberos.routes')
 const citasRoutes     = require('./routes/citas.routes')
 const imagenesRoutes  = require('./routes/imagenes.routes')
+const promocionesRoutes = require('./routes/promociones.routes')
 const productosRoutes = require('./routes/productos.routes')
 const membresiasRoutes = require('./routes/membresias.routes')
 const usuariosRoutes  = require('./routes/usuarios.routes')
@@ -59,13 +60,13 @@ app.use(passport.initialize())
 app.use(passport.session())
 
 app.use((req, res, next) => {
-    console.log("=================================");
-    console.log(req.method, req.originalUrl);
+    logger.debug({ method: req.method, url: req.originalUrl }, 'HTTP request')
     next();
 });
 
 // ── Archivos estáticos ────────────────────────────────────────────────────────
-app.use('/uploads', express.static(uploadsDir))
+// Los nombres de archivo subidos son UUID únicos; cachearlos reduce descargas repetidas.
+app.use('/uploads', express.static(uploadsDir, { maxAge: '1y', immutable: true }))
 
 // ── Documentación ─────────────────────────────────────────────────────────────
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec))
@@ -76,6 +77,7 @@ app.use('/api/servicios',  serviciosRoutes)
 app.use('/api/barberos',   barberosRoutes)
 app.use('/api/citas',      citasRoutes)
 app.use('/api/imagenes',   imagenesRoutes)
+app.use('/api/promociones', promocionesRoutes)
 app.use('/api/productos',  productosRoutes)
 app.use('/api/membresias', membresiasRoutes)
 app.use('/api/usuarios',   usuariosRoutes)
@@ -139,6 +141,9 @@ app.listen(PORT, '0.0.0.0', () => {
   logger.info(`🚀 Servidor corriendo en http://localhost:${PORT}`)
   logger.info(`📖 Documentación en http://localhost:${PORT}/api-docs`)
 
+  if (process.env.DISABLE_BACKGROUND_JOBS === 'true') {
+    logger.warn('Trabajos automáticos desactivados por DISABLE_BACKGROUND_JOBS=true')
+  } else {
   const runJobs = async () => {
     const results = await Promise.allSettled([
       cancelarCitasPendientes(),
@@ -181,6 +186,7 @@ app.listen(PORT, '0.0.0.0', () => {
   }
   runAutoConfirmation()
   setInterval(runAutoConfirmation, 60 * 1000)
+  }
 })
 
 // ── Manejo de errores no capturados ──────────────────────────────────────────

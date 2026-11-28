@@ -12,6 +12,28 @@ const {
   eliminarBarbero
 } = require('../controllers/barberos.controller')
 const { verificarToken, soloAdmin } = require('../middlewares/auth.middleware')
+const { z } = require('zod')
+
+const formatoHora = /^([01]\d|2[0-3]):[0-5]\d$/
+const horariosBarberoSchema = z.array(z.object({
+  diaSemana: z.number().int().min(0).max(6),
+  usaHorarioGeneral: z.boolean(),
+  abierto: z.boolean(),
+  horaApertura: z.string().regex(formatoHora).nullable().optional(),
+  horaCierre: z.string().regex(formatoHora).nullable().optional(),
+  pausaInicio: z.string().regex(formatoHora).nullable().optional(),
+  pausaFin: z.string().regex(formatoHora).nullable().optional(),
+})).length(7)
+  .refine((items) => new Set(items.map((item) => item.diaSemana)).size === 7, 'Debe haber un horario para cada día')
+  .refine((items) => items.every((item) => item.usaHorarioGeneral || !item.abierto || (item.horaApertura && item.horaCierre && item.horaApertura < item.horaCierre)), 'Revisa las horas de apertura y cierre')
+  .refine((items) => items.every((item) => {
+    if (item.usaHorarioGeneral || !item.abierto) return true
+    const tieneInicio = Boolean(item.pausaInicio)
+    const tieneFin = Boolean(item.pausaFin)
+    if (tieneInicio !== tieneFin) return false
+    if (!tieneInicio) return true
+    return item.pausaInicio < item.pausaFin && item.pausaInicio >= item.horaApertura && item.pausaFin <= item.horaCierre
+  }), 'La pausa debe quedar completa y dentro del horario de trabajo')
 
 // Login barbero con PIN — debe ir ANTES de /:id
 const pinAttempts = new Map()
@@ -88,6 +110,17 @@ router.get('/', obtenerBarberos)
 router.get('/:id/dias-descanso', async (req, res, next) => {
   try {
     res.json(await require('../services/barberos.service').listarDiasDescanso(req.params.id))
+  } catch (err) { next(err) }
+})
+router.get('/:id/horarios', verificarToken, soloAdmin, async (req, res, next) => {
+  try { res.json(await require('../services/barberos.service').listarHorariosBarbero(req.params.id)) }
+  catch (err) { next(err) }
+})
+router.put('/:id/horarios', verificarToken, soloAdmin, async (req, res, next) => {
+  try {
+    const validation = horariosBarberoSchema.safeParse(req.body)
+    if (!validation.success) return res.status(400).json({ error: validation.error.issues[0]?.message || 'Horarios inválidos' })
+    res.json(await require('../services/barberos.service').actualizarHorariosBarbero(req.params.id, validation.data))
   } catch (err) { next(err) }
 })
 router.post('/:id/dias-descanso', verificarToken, soloAdmin, async (req, res, next) => {

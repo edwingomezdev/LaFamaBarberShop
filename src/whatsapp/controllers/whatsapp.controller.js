@@ -55,6 +55,13 @@ class WhatsAppController {
                 return res.sendStatus(401);
             }
 
+            // El canal oficial de WhatsApp se mantiene como contacto manual/link.
+            // No responder mensajes automáticamente salvo activación explícita.
+            if (process.env.WHATSAPP_AUTOMATION_ENABLED !== 'true') {
+                console.log('Webhook WhatsApp aceptado; respuestas automáticas desactivadas.');
+                return res.sendStatus(200);
+            }
+
             const values = (req.body?.entry || [])
                 .flatMap(entry => entry.changes || [])
                 .map(change => change.value || {});

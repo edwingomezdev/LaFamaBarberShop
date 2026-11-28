@@ -79,51 +79,34 @@ class AvailabilityEngine {
         // No ofrecer fechas pasadas ni aceptar fechas de calendario inválidas.
         if (!dateParser.isValid(fecha) || fecha < dateParser.todayBogota()) return [];
 
-        // Si el barbero tiene marcado ese día como descanso
-        // (vacaciones, incapacidad, etc.), no hay ningún horario
-        // disponible — ni para la web ni para el bot de WhatsApp,
-        // ya que ambos pasan por este mismo motor.
+        // Toda reserva desde la web pasa por este motor compartido.
         const { inicio, fin } = appointmentsRepository.getRangoDelDia(fecha);
-        const descanso = await prisma.diaDescanso.findFirst({
-            where: { barberoId, fecha: { gte: inicio, lt: fin } },
-        });
-        if (descanso) {
-            console.log("Barbero de descanso ese día, sin horarios disponibles");
-            return [];
-        }
-
         const diaSemana = new Date(`${fecha}T00:00:00.000Z`).getUTCDay();
-        const horario = await prisma.horarioAtencion.findUnique({ where: { diaSemana } });
+        const [barbero, horarioGeneral, horarioPropio, descanso, appointments] = await Promise.all([
+            prisma.barbero.findUnique({ where: { id: Number(barberoId) }, select: { activo: true, aceptaNuevasCitas: true } }),
+            prisma.horarioAtencion.findUnique({ where: { diaSemana } }),
+            prisma.horarioBarbero.findUnique({ where: { barberoId_diaSemana: { barberoId: Number(barberoId), diaSemana } } }),
+            prisma.diaDescanso.findFirst({ where: { barberoId: Number(barberoId), fecha: { gte: inicio, lt: fin } } }),
+            appointmentsRepository.getAppointments(Number(barberoId), fecha, options.excludeAppointmentId),
+        ]);
+        if (!barbero?.activo || !barbero.aceptaNuevasCitas) return [];
+        // Sin horas, el bloqueo de fecha cubre el día completo.
+        if (descanso && (!descanso.horaInicio || !descanso.horaFin)) return [];
+
+        const usaHorarioGeneral = !horarioPropio || horarioPropio.usaHorarioGeneral;
+        const horario = usaHorarioGeneral ? horarioGeneral : horarioPropio;
+        if (horario && !horario.abierto) return [];
         const horaApertura = horario?.horaApertura || "09:00";
         const horaCierre = horario?.horaCierre || (diaSemana === 0 ? "16:00" : "21:00");
-        if (horario && !horario.abierto) return [];
-
-        const appointments =
-            await appointmentsRepository.getAppointments(
-                barberoId,
-                fecha,
-                options.excludeAppointmentId
-            );
-
-        console.log(
-            "Citas encontradas:",
-            appointments.length
-        );
-
-        console.log(
-            "Duración del servicio solicitado:",
-            duracion
-        );
-
-        const occupiedIntervals =
-            this.getOccupiedIntervals(
-                appointments
-            );
-
-        console.log(
-            "Intervalos ocupados:",
-            occupiedIntervals
-        );
+        const occupiedIntervals = this.getOccupiedIntervals(appointments);
+        const agregarBloqueo = (desde, hasta) => {
+            if (!desde || !hasta) return;
+            const start = timeHelper.toMinutes(desde);
+            const end = timeHelper.toMinutes(hasta);
+            if (end > start) occupiedIntervals.push({ start, end, appointmentId: null });
+        };
+        if (!usaHorarioGeneral) agregarBloqueo(horarioPropio.pausaInicio, horarioPropio.pausaFin);
+        if (descanso?.horaInicio && descanso?.horaFin) agregarBloqueo(descanso.horaInicio, descanso.horaFin);
 
         const slots = [];
 

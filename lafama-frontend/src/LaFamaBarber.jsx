@@ -6,7 +6,13 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
 import ReservaModal from "./components/ReservaModal";
+import WelcomeAssistant from "./components/WelcomeAssistant";
 import { API } from "./services/api";
+
+const RITUAL_VIDEO_FALLBACKS = [
+  new URL('./assets/videos/Barber_cutting_hair_cinematic_202607222004.mp4', import.meta.url).href,
+  new URL('./assets/videos/Barberia_La_Fama_commercial_202607241700.mp4', import.meta.url).href,
+];
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -39,11 +45,79 @@ function getImageUrl(img) {
   return img;
 }
 
+async function fetchWithTimeout(url, timeoutMs = 12000) {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+function BarberCardPhoto({ barbero, index }) {
+  const source = getImageUrl(barbero.foto);
+  const [failedSource, setFailedSource] = useState('');
+  if (!source || failedSource === source) {
+    return <div className="barbero-card-placeholder" aria-label={`Foto no disponible para ${barbero.nombre}`}>
+      {['👨🏻', '👨🏽', '👨🏾'][index % 3]}
+    </div>;
+  }
+  return <img className="barbero-card-bg" src={source} alt={`Foto de ${barbero.nombre}`} loading="lazy" decoding="async" onError={() => setFailedSource(source)} />;
+}
+
 function formatFechaLocal(date) {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+function fechaHoraCita(cita) {
+  const fecha = String(cita.fecha).slice(0, 10);
+  return new Date(`${fecha}T${cita.hora}:00-05:00`);
+}
+
+function calendarUtc(date) {
+  return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+}
+
+function buildGoogleCalendarUrl(cita) {
+  const start = fechaHoraCita(cita);
+  const duracion = (cita.servicios || []).reduce((sum, item) => sum + Number(item.servicio?.duracion || 0), 0) || 45;
+  const end = new Date(start.getTime() + duracion * 60_000);
+  const servicios = (cita.servicios || []).map((item) => item.servicio?.nombre).filter(Boolean).join(', ');
+  const params = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: `Cita en La Fama Barber${servicios ? ` - ${servicios}` : ''}`,
+    dates: `${calendarUtc(start)}/${calendarUtc(end)}`,
+    details: `Barbero: ${cita.barbero?.nombre || 'Por confirmar'}${servicios ? `\nServicios: ${servicios}` : ''}`,
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
+function downloadAppointmentIcs(cita) {
+  const start = fechaHoraCita(cita);
+  const duracion = (cita.servicios || []).reduce((sum, item) => sum + Number(item.servicio?.duracion || 0), 0) || 45;
+  const end = new Date(start.getTime() + duracion * 60_000);
+  const servicios = (cita.servicios || []).map((item) => item.servicio?.nombre).filter(Boolean).join(', ');
+  const escapeIcs = (value) => String(value || '').replace(/\\/g, '\\\\').replace(/,/g, '\\,').replace(/;/g, '\\;').replace(/\n/g, '\\n');
+  const contenido = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//La Fama Barber//Reservas//ES', 'CALSCALE:GREGORIAN',
+    'BEGIN:VEVENT', `UID:lafama-${cita.id}@lafamabarber`, `DTSTAMP:${calendarUtc(new Date())}`,
+    `DTSTART:${calendarUtc(start)}`, `DTEND:${calendarUtc(end)}`,
+    `SUMMARY:${escapeIcs(`Cita en La Fama Barber${servicios ? ` - ${servicios}` : ''}`)}`,
+    `DESCRIPTION:${escapeIcs(`Barbero: ${cita.barbero?.nombre || 'Por confirmar'}${servicios ? `\\nServicios: ${servicios}` : ''}`)}`,
+    'END:VEVENT', 'END:VCALENDAR',
+  ].join('\r\n');
+  const url = URL.createObjectURL(new Blob([contenido], { type: 'text/calendar;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `cita-la-fama-${cita.id}.ics`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function getIcon(nombre) {
@@ -75,6 +149,7 @@ function Toast({ msg, type, onClose }) {
 function ModalAuth({ onClose, onLogin }) {
   const [modo, setModo] = useState('login');
   const [form, setForm] = useState({ nombre: '', email: '', password: '', telefono: '' });
+  const [aceptaPoliticaDatos, setAceptaPoliticaDatos] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -82,7 +157,7 @@ function ModalAuth({ onClose, onLogin }) {
     setError(''); setLoading(true);
     try {
       const url = modo === 'login' ? `${API}/auth/login` : `${API}/auth/registro`;
-      const body = modo === 'login' ? { email: form.email, password: form.password } : form;
+      const body = modo === 'login' ? { email: form.email, password: form.password } : { ...form, aceptaPoliticaDatos };
       const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const data = await r.json();
       if (!r.ok) { setError(data.error || data.errores?.[0]?.mensaje || 'Error'); }
@@ -133,8 +208,14 @@ function ModalAuth({ onClose, onLogin }) {
         {modo === 'registro' && <input className="form-input" placeholder="Nombre completo" value={form.nombre} onChange={e => setForm({ ...form, nombre: e.target.value })} />}
         <input className="form-input" placeholder="Email" type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} />
         <input className="form-input" placeholder="Contraseña" type="password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} />
-        {modo === 'registro' && <input className="form-input" placeholder="Teléfono (opcional)" value={form.telefono} onChange={e => setForm({ ...form, telefono: e.target.value })} />}
-        <button className="btn-primary" style={{ width: '100%' }} onClick={submit} disabled={loading}>{loading ? 'PROCESANDO...' : modo === 'login' ? 'ENTRAR' : 'CREAR CUENTA'}</button>
+        {modo === 'registro' && <>
+          <input className="form-input" placeholder="Teléfono (opcional)" value={form.telefono} onChange={e => setForm({ ...form, telefono: e.target.value })} />
+          <label className="legal-consent">
+            <input type="checkbox" checked={aceptaPoliticaDatos} onChange={e => setAceptaPoliticaDatos(e.target.checked)} />
+            <span>Leí y acepto la <a href="/privacidad" target="_blank" rel="noreferrer">Política de tratamiento de datos</a> y los <a href="/terminos" target="_blank" rel="noreferrer">Términos del servicio</a>.</span>
+          </label>
+        </>}
+        <button className="btn-primary" style={{ width: '100%' }} onClick={submit} disabled={loading || (modo === 'registro' && !aceptaPoliticaDatos)}>{loading ? 'PROCESANDO...' : modo === 'login' ? 'ENTRAR' : 'CREAR CUENTA'}</button>
         <div className="modal-toggle">
           {modo === 'login' ? '¿No tienes cuenta?' : '¿Ya tienes cuenta?'}{' '}
           <button onClick={() => { setModo(modo === 'login' ? 'registro' : 'login'); setError(''); }}>{modo === 'login' ? 'Regístrate' : 'Inicia sesión'}</button>
@@ -184,13 +265,15 @@ function TimedVideoStack({ sources = [], interval = 5000, className = '' }) {
     return () => clearInterval(timer);
   }, [sources.length, interval]);
 
+  const safeIndex = activeIndex < sources.length ? activeIndex : 0;
+
   useEffect(() => {
-    const current = videoRefs.current[activeIndex];
+    const current = videoRefs.current[safeIndex];
     if (current) {
       current.currentTime = 0;
       current.play().catch(() => { });
     }
-  }, [activeIndex]);
+  }, [safeIndex]);
 
   return (
     <div className={`timed-video-stack ${className}`}>
@@ -199,7 +282,7 @@ function TimedVideoStack({ sources = [], interval = 5000, className = '' }) {
           key={src}
           ref={(el) => (videoRefs.current[i] = el)}
           src={src}
-          className={`timed-video ${i === activeIndex ? 'is-active' : ''}`}
+          className={`timed-video ${i === safeIndex ? 'is-active' : ''}`}
           muted
           loop
           playsInline
@@ -212,6 +295,17 @@ function TimedVideoStack({ sources = [], interval = 5000, className = '' }) {
 
 function BarberExperience() {
   const sectionRef = useRef(null);
+  const [ritualMedia, setRitualMedia] = useState({ imagenes: [], videos: [] });
+
+  useEffect(() => {
+    fetch(`${API}/imagenes/ritual`)
+      .then(response => response.ok ? response.json() : null)
+      .then(data => { if (data) setRitualMedia(data); })
+      .catch(() => {});
+  }, []);
+
+  const ritualImage = (index) => ritualMedia.imagenes[index] ? getImageUrl(ritualMedia.imagenes[index]) : undefined;
+  const ritualVideos = ritualMedia.videos.length ? ritualMedia.videos.map(getImageUrl) : RITUAL_VIDEO_FALLBACKS;
 
   useEffect(() => {
     const section = sectionRef.current;
@@ -281,7 +375,7 @@ function BarberExperience() {
 
         <div className="experience-grid">
           <article className="experience-hero-card">
-            <div className="experience-img primary" />
+            <div className="experience-img primary" style={ritualImage(0) ? { backgroundImage: `url("${ritualImage(0)}")` } : undefined} />
             <div className="experience-card-content">
               <div className="experience-card-num">01</div>
               <div className="experience-card-title">Diagnostico del estilo</div>
@@ -291,7 +385,7 @@ function BarberExperience() {
 
           <div className="experience-stack">
             <article className="experience-stack-card">
-              <div className="experience-img secondary" />
+              <div className="experience-img secondary" style={ritualImage(1) ? { backgroundImage: `url("${ritualImage(1)}")` } : undefined} />
               <div className="experience-card-content">
                 <div className="experience-card-num">02</div>
                 <div className="experience-card-title">Tecnica limpia</div>
@@ -300,7 +394,7 @@ function BarberExperience() {
             </article>
 
             <article className="experience-stack-card">
-              <div className="experience-img tertiary" />
+              <div className="experience-img tertiary" style={ritualImage(2) ? { backgroundImage: `url("${ritualImage(2)}")` } : undefined} />
               <div className="experience-card-content">
                 <div className="experience-card-num">03</div>
                 <div className="experience-card-title">Acabado final</div>
@@ -311,7 +405,7 @@ function BarberExperience() {
             {/* card de video */}
             <article className="experience-stack-card">
               <TimedVideoStack
-                sources={['/src/assets/videos/Barber_cutting_hair_cinematic_202607222004.mp4', '/src/assets/videos/Barberia_La_Fama_commercial_202607241700.mp4']}
+                sources={ritualVideos}
                 interval={10000}
                 className="experience-img quaternary"
               />
@@ -420,8 +514,8 @@ function HeroCarousel({ onReservar, onServicios }) {
       </div>
 
       <div className="hero-stats">
-        <div className="stat"><div className="stat-num">10<span>+</span></div><div className="stat-label">Años de experiencia</div></div>
-        <div className="stat"><div className="stat-num">5K<span>+</span></div><div className="stat-label">Clientes atendidos</div></div>
+        <div className="stat"><div className="stat-num">15<span>+</span></div><div className="stat-label">Años de experiencia</div></div>
+        <div className="stat"><div className="stat-num">1:1</div><div className="stat-label">Atención personalizada</div></div>
       </div>
 
       <div className="carousel-thumbs">
@@ -444,9 +538,24 @@ export default function App() {
   const [token, setToken] = useState('');
   const [servicios, setServicios] = useState([]);
   const [barberos, setBarberos] = useState([]);
+  const [promociones, setPromociones] = useState([]);
+  const [promocionActiva, setPromocionActiva] = useState(null);
+  useEffect(() => {
+    if (!promocionActiva) return undefined;
+    const cerrarConEscape = event => { if (event.key === 'Escape') setPromocionActiva(null); };
+    const overflowAnterior = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', cerrarConEscape);
+    return () => {
+      document.body.style.overflow = overflowAnterior;
+      window.removeEventListener('keydown', cerrarConEscape);
+    };
+  }, [promocionActiva]);
   const [misCitas, setMisCitas] = useState([]);
   const [loadingSvcs, setLoadingSvcs] = useState(true);
   const [loadingBarbs, setLoadingBarbs] = useState(true);
+  const [errorServicios, setErrorServicios] = useState('');
+  const [errorBarberos, setErrorBarberos] = useState('');
   const [loadingCitas, setLoadingCitas] = useState(false);
   const [selectedServicios, setSelectedServicios] = useState([]);
   const [selectedBarbero, setSelectedBarbero] = useState(null);
@@ -469,6 +578,34 @@ export default function App() {
   const [cargandoReprogramacion, setCargandoReprogramacion] = useState(false);
 
   const showToast = (msg, type = 'success') => setToast({ msg, type });
+
+  const cargarServicios = useCallback(async () => {
+    setLoadingSvcs(true); setErrorServicios('');
+    try {
+      const response = await fetchWithTimeout(`${API}/servicios`);
+      if (!response.ok) throw new Error('Respuesta no disponible');
+      const data = await response.json();
+      if (!Array.isArray(data)) throw new Error('Formato de respuesta inválido');
+      setServicios(data);
+    } catch (error) {
+      console.error('No se pudieron cargar los servicios:', error);
+      setServicios([]); setErrorServicios('No pudimos cargar los servicios. Intenta de nuevo.');
+    } finally { setLoadingSvcs(false); }
+  }, []);
+
+  const cargarBarberos = useCallback(async () => {
+    setLoadingBarbs(true); setErrorBarberos('');
+    try {
+      const response = await fetchWithTimeout(`${API}/barberos`);
+      if (!response.ok) throw new Error('Respuesta no disponible');
+      const data = await response.json();
+      if (!Array.isArray(data)) throw new Error('Formato de respuesta inválido');
+      setBarberos(data);
+    } catch (error) {
+      console.error('No se pudieron cargar los barberos:', error);
+      setBarberos([]); setErrorBarberos('No pudimos cargar los barberos. Intenta de nuevo.');
+    } finally { setLoadingBarbs(false); }
+  }, []);
 
   const fetchMiMembresia = useCallback(async () => {
     try {
@@ -504,6 +641,8 @@ export default function App() {
       const usr = JSON.parse(decodeURIComponent(googleUsuario));
       localStorage.setItem('token', googleToken);
       localStorage.setItem('usuario', JSON.stringify(usr));
+      // Consume el resultado del callback OAuth y actualiza la sesión de React.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setToken(googleToken);
       setUsuario(usr);
       window.history.replaceState({}, '', '/');
@@ -527,8 +666,9 @@ export default function App() {
         sessionStorage.removeItem('bienvenido');
       }
     }
-    fetch(`${API}/servicios`).then(r => r.json()).then(d => setServicios(d)).finally(() => setLoadingSvcs(false));
-    fetch(`${API}/barberos`).then(r => r.json()).then(d => setBarberos(d)).finally(() => setLoadingBarbs(false));
+    cargarServicios();
+    cargarBarberos();
+    fetch(`${API}/promociones`).then(r => r.ok ? r.json() : []).then(d => setPromociones(Array.isArray(d) ? d : [])).catch(() => setPromociones([]));
     // Señales que deja el Navbar cuando te trae de otra página (ej. /productos)
     const scrollTarget = sessionStorage.getItem('scrollTarget');
     const targetVista = sessionStorage.getItem('targetVista');
@@ -545,10 +685,17 @@ export default function App() {
       sessionStorage.removeItem('openAuth');
       setShowAuth(true);
     }
-  }, [navigate]);
+    if (params.get('reservar') === '1') {
+      setVista('home');
+      setShowReservaModal(true);
+      window.history.replaceState({}, '', '/');
+    }
+  }, [navigate, cargarServicios, cargarBarberos]);
 
   useEffect(() => {
     if (token) {
+      // Carga las citas y membresía del cliente al iniciar su sesión.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       fetchMisCitas();
       fetchMiMembresia();
     }
@@ -564,21 +711,21 @@ export default function App() {
 
   const totalPrecio = selectedServicios.reduce((s, x) => s + x.precio, 0);
 
-  const reservar = async ({ telefonoContacto, aceptaRecordatoriosWhatsapp } = {}) => {
-    if (!usuario) { setShowAuth(true); return; }
+  const reservar = async ({ nombreContacto, telefonoContacto, aceptaRecordatoriosWhatsapp, aceptaTerminos } = {}) => {
     if (!selectedServicios.length) { showToast('Selecciona al menos un servicio', 'error'); return; }
     if (!selectedBarbero) { showToast('Elige un barbero', 'error'); return; }
     if (!selectedFecha) { showToast('Selecciona una fecha', 'error'); return; }
     if (!selectedHora) { showToast('Selecciona un horario', 'error'); return; }
+    if (!aceptaTerminos) { showToast('Acepta los términos y la política de datos para continuar', 'error'); return; }
     try {
-      const r = await fetch(`${API}/citas`, {
+      const r = await fetch(`${API}/citas${usuario ? '' : '/invitado'}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ barberoId: selectedBarbero.id, fecha: formatFechaLocal(selectedFecha), hora: selectedHora, servicioIds: selectedServicios.map(s => s.id), nota, telefonoContacto, aceptaRecordatoriosWhatsapp })
+        headers: { 'Content-Type': 'application/json', ...(usuario && token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ barberoId: selectedBarbero.id, fecha: formatFechaLocal(selectedFecha), hora: selectedHora, servicioIds: selectedServicios.map(s => s.id), nota, nombreContacto, telefonoContacto, aceptaRecordatoriosWhatsapp, aceptaTerminos })
       });
       const data = await r.json();
       if (!r.ok) { showToast(data.error || 'Error al agendar', 'error'); }
-      else { setConfirmData(data); setShowConfirm(true); setShowReservaModal(false); setSelectedServicios([]); setSelectedBarbero(null); setSelectedFecha(null); setSelectedHora(''); setNota(''); fetchMisCitas(); }
+      else { setConfirmData(data); setShowConfirm(true); setShowReservaModal(false); setSelectedServicios([]); setSelectedBarbero(null); setSelectedFecha(null); setSelectedHora(''); setNota(''); if (usuario) fetchMisCitas(); }
     } catch { showToast('Error de conexión', 'error'); }
   };
 
@@ -633,6 +780,8 @@ export default function App() {
   }, [selectedBarbero, selectedFecha, selectedServicios]);
 
   useEffect(() => {
+    // Cambiar disponibilidad invalida la hora previamente elegida.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelectedHora('');
     fetchSlotsDisponibles();
   }, [fetchSlotsDisponibles]);
@@ -664,6 +813,17 @@ export default function App() {
           onServicios={() => document.getElementById('servicios')?.scrollIntoView({ behavior: 'smooth' })}
         />
 
+        {promociones.length > 0 && <section className="promotion-section" aria-label="Promociones y novedades">
+          <div className="promotion-heading"><span className="section-tag">La Fama · temporada</span><h2 className="section-title">NOVEDADES Y<br /><span style={{ color: 'var(--rojo)' }}>PROMOCIONES</span></h2></div>
+          <div className="promotion-grid">{promociones.slice(0, 3).map(promo => <article className="promotion-card" key={promo.id} role="button" tabIndex={0} onClick={() => setPromocionActiva(promo)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setPromocionActiva(promo); } }} aria-haspopup="dialog" aria-label={`Ver promoción: ${promo.titulo}`}>
+            <img className="promotion-media" src={getImageUrl(promo.archivoUrl)} alt={`Publicidad: ${promo.titulo}`} loading="lazy" />
+            <div className="promotion-shade" />
+            <div className="promotion-copy"><span className="promotion-kicker">PROMOCIÓN ESPECIAL</span><h3>{promo.titulo}</h3><p>{promo.descripcion}</p>
+              <span className="promotion-cta">{promo.ctaTexto || 'Ver promoción'} <span aria-hidden="true">→</span></span>
+            </div>
+          </article>)}</div>
+        </section>}
+
         <section className="qs-section" id="nosotros">
           <div className="qs-img" style={{ backgroundImage: "url('https://images.unsplash.com/photo-1585747860715-2ba37e788b70?w=1200&q=85')" }} />
           <div className="qs-text">
@@ -676,8 +836,8 @@ export default function App() {
               No trabajamos en serie. Cada corte empieza escuchando qué quieres proyectar, y termina con un acabado que puedas mantener fácil en tu día a día. Por eso nuestros clientes vuelven.
             </p>
             <div className="qs-stats">
-              <div className="qs-stat"><span className="qs-stat-num">10<b>+</b></span><span className="qs-stat-label">Años de oficio</span></div>
-              <div className="qs-stat"><span className="qs-stat-num">5K<b>+</b></span><span className="qs-stat-label">Clientes atendidos</span></div>
+              <div className="qs-stat"><span className="qs-stat-num">15<b>+</b></span><span className="qs-stat-label">Años de oficio</span></div>
+              <div className="qs-stat"><span className="qs-stat-num">1:1</span><span className="qs-stat-label">Atención personalizada</span></div>
               <div className="qs-stat"><span className="qs-stat-num">100<b>%</b></span><span className="qs-stat-label">A tu estilo</span></div>
             </div>
           </div>
@@ -693,7 +853,7 @@ export default function App() {
             <h2 className="section-title">NUESTROS<br /><span style={{ color: 'var(--rojo)' }}>SERVICIOS</span></h2>
 
           </div>
-          {loadingSvcs ? <div className="loading"><div className="spinner" />Cargando servicios...</div> :
+          {loadingSvcs ? <div className="loading"><div className="spinner" />Cargando servicios...</div> : errorServicios ? <div className="loading">{errorServicios} <button type="button" className="btn-secondary" onClick={cargarServicios}>Reintentar</button></div> : servicios.length === 0 ? <div className="loading">Aún no hay servicios disponibles.</div> :
             <div className="servicios-grid">
               {servicios.map(s => {
                 const sel = selectedServicios.find(x => x.id === s.id);
@@ -744,16 +904,13 @@ export default function App() {
             <h2 className="section-title">NUESTROS<br /> <span style={{ color: 'var(--rojo)' }}>BARBEROS</span></h2>
 
           </div>
-          {loadingBarbs ? <div className="loading"><div className="spinner" />Cargando barberos...</div> :
+          {loadingBarbs ? <div className="loading"><div className="spinner" />Cargando barberos...</div> : errorBarberos ? <div className="loading">{errorBarberos} <button type="button" className="btn-secondary" onClick={cargarBarberos}>Reintentar</button></div> : barberos.length === 0 ? <div className="loading">Aún no hay barberos disponibles.</div> :
             <div className="barberos-grid">
               {barberos.map((b, i) => (
-                <div key={b.id} className={`barbero-card ${selectedBarbero?.id === b.id ? 'selected' : ''}`} onClick={() => setSelectedBarbero(b)}>
-                  {b.foto ? (
-                    <div className="barbero-card-bg" style={{ backgroundImage: `url(${getImageUrl(b.foto)})` }} />
-                  ) : (
-                    <div className="barbero-card-placeholder">{['👨🏻', '👨🏽', '👨🏾'][i % 3]}</div>
-                  )}
+                <div key={b.id} className={`barbero-card ${selectedBarbero?.id === b.id ? 'selected' : ''} ${b.aceptaNuevasCitas === false ? 'no-booking' : ''}`} onClick={() => b.aceptaNuevasCitas !== false && setSelectedBarbero(b)} aria-disabled={b.aceptaNuevasCitas === false}>
+                  <BarberCardPhoto barbero={b} index={i} />
                   <div className="barbero-selected-badge">✓</div>
+                  {b.aceptaNuevasCitas === false && <span className="barbero-paused-badge">AGENDA PAUSADA</span>}
                   <div className="barbero-card-content">
                     <div className="barbero-esp-tag">{b.especialidad}</div>
                     <div className="barbero-nombre">{b.nombre}</div>
@@ -778,7 +935,7 @@ export default function App() {
                 {selectedBarbero && <span>con {selectedBarbero.nombre}</span>}
               </div>
             ) : (
-              <p className="booking-cta-copy">Elige tus servicios y barbero arriba, o dale directo a reservar y lo eliges en el paso a paso.</p>
+              <p className="booking-cta-copy">Agenda en pocos pasos: elige el servicio, tu barbero y un horario disponible. Puedes reservar con tu cuenta o como invitado.</p>
             )}
             <button className="btn-reservar" style={{ margin: 0 }} onClick={() => setShowReservaModal(true)}>
               CONTINUAR CON TU RESERVA →
@@ -935,6 +1092,11 @@ export default function App() {
               <div className="confirm-row"><span className="confirm-row-key">Fecha</span><span className="confirm-row-val">{formatFecha(confirmData.fecha)}</span></div>
               <div className="confirm-row"><span className="confirm-row-key">Hora</span><span className="confirm-row-val">{confirmData.hora}</span></div>
             </div>
+            <p className="calendar-reminder-note">Para recibir un aviso de Google, agrega esta cita a tu calendario. La notificación dependerá de los recordatorios configurados en tu cuenta.</p>
+            <div className="calendar-reminder-actions">
+              <a className="btn-primary" href={buildGoogleCalendarUrl(confirmData)} target="_blank" rel="noopener noreferrer">AÑADIR A GOOGLE CALENDAR</a>
+              <button className="calendar-ics-button" type="button" onClick={() => downloadAppointmentIcs(confirmData)}>DESCARGAR ARCHIVO .ICS</button>
+            </div>
             <button className="btn-primary" style={{ width: '100%' }} onClick={() => setShowConfirm(false)}>PERFECTO</button>
           </div>
         </div>
@@ -962,6 +1124,7 @@ export default function App() {
         totalPrecio={totalPrecio}
         usuario={usuario}
         onConfirmar={reservar}
+        onGoogleLogin={() => { window.location.href = `${API.replace(/\/api\/?$/, '')}/api/auth/google`; }}
       />}
 
       {/* Botones flotantes: WhatsApp + Instagram en un solo contenedor fijo */}
@@ -1006,6 +1169,28 @@ export default function App() {
           <span className="mab-label">Reservar</span>
         </button>
       </div>
+
+      {vista === "home" && <WelcomeAssistant
+        onReserve={() => setShowReservaModal(true)}
+        onServices={() => {
+          setVista("home");
+          window.setTimeout(() => document.getElementById("servicios")?.scrollIntoView({ behavior: "smooth" }), 100);
+        }}
+      />}
+
+      {promocionActiva && <div className="promotion-dialog-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setPromocionActiva(null); }}>
+        <section className="promotion-dialog" role="dialog" aria-modal="true" aria-labelledby="promotion-dialog-title">
+          <button type="button" className="promotion-dialog-close" onClick={() => setPromocionActiva(null)} aria-label="Cerrar promoción">×</button>
+          <div className="promotion-dialog-art"><img src={getImageUrl(promocionActiva.archivoUrl)} alt={`Publicidad: ${promocionActiva.titulo}`} /></div>
+          <div className="promotion-dialog-copy"><span className="promotion-kicker">LA FAMA · NOVEDADES</span><h2 id="promotion-dialog-title">{promocionActiva.titulo}</h2>
+            {promocionActiva.descripcion && <p>{promocionActiva.descripcion}</p>}
+            <a className="promotion-cta" href={promocionActiva.ctaUrl || '#reservar'} onClick={event => {
+              if (!promocionActiva.ctaUrl || promocionActiva.ctaUrl === '#reservar') { event.preventDefault(); setPromocionActiva(null); setShowReservaModal(true); }
+              else setPromocionActiva(null);
+            }}>{promocionActiva.ctaTexto || 'Ver más'} <span aria-hidden="true">→</span></a>
+          </div>
+        </section>
+      </div>}
 
     </>
 

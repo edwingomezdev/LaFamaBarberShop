@@ -2,6 +2,7 @@ const express = require('express')
 const router = express.Router()
 const {
   agendarCita,
+  agendarCitaInvitado,
   obtenerCitas,
   misCitas,
   obtenerCita,
@@ -14,13 +15,14 @@ const {
 } = require('../controllers/citas.controller')
 const { verificarToken, verificarBarberoToken, soloAdmin, permitirRoles } = require('../middlewares/auth.middleware')
 const validate = require('../middlewares/validate.middleware')
-const { citaSchema, estadoSchema, reprogramarCitaSchema } = require('../validators/citas.validator')
+const { citaSchema, citaInvitadoSchema, estadoSchema, reprogramarCitaSchema } = require('../validators/citas.validator')
 const prisma = require('../prisma')
 const citasService = require('../services/citas.service')
 const ventasService = require('../services/ventas.service')
 
 // ── Rutas fijas primero (antes de /:id) ──
 
+router.post('/invitado', validate(citaInvitadoSchema), agendarCitaInvitado)
 router.post('/', verificarToken, validate(citaSchema), agendarCita)
 router.get('/', verificarToken, soloAdmin, obtenerCitas)
 router.get('/mis-citas', verificarToken, misCitas)
@@ -65,7 +67,8 @@ router.get('/barbero/:barberoId', verificarBarberoToken, async (req, res) => {
         // Mostrar citas desde hoy en adelante para que el barbero pueda
         // revisar también las reservas futuras recibidas por WhatsApp.
         fecha: { gte: hoy },
-        estado: { not: 'CANCELADA' }
+        // Se incluyen cancelaciones para que el panel del barbero detecte
+        // el cambio y avise sin depender de que la cita siga en la agenda.
       },
       include: {
         usuario: { select: { nombre: true, telefono: true } },

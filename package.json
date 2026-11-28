@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "main": "src/index.js",
   "scripts": {
-    "dev": "nodemon src/index.js",
+    "dev": "nodemon --watch src --ext js,mjs,cjs,json src/index.js",
     "start": "npx prisma migrate deploy && node scripts/bootstrap-render.js && node src/index.js",
     "build": "cd lafama-frontend && npm ci --include=dev && npm run build",
     "postinstall": "npx prisma generate"

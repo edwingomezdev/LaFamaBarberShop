@@ -3,7 +3,7 @@
 // Antes: cada componente inyectaba su propio <style> con cientos de líneas.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { StrictMode } from 'react';
+import { StrictMode, Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 
@@ -17,28 +17,34 @@ import './styles/Barberview.css';
 
 // ── Páginas ───────────────────────────────────────────────────────────────────
 
-import LaFamaBarber from './LaFamaBarber.jsx';
-import AdminPanel from './AdminPanel.jsx';
-import RecepcionPanel from './RecepcionPanel.jsx';
-import BarberView from './BarberView.jsx';
-import PublicProducts from './PublicProducts.jsx';
-import PublicMembresias from './PublicMembresias.jsx';
 import ScrollToTop from './components/ScrollToTop.jsx';
+
+const LaFamaBarber = lazy(() => import('./LaFamaBarber.jsx'));
+const AdminPanel = lazy(() => import('./AdminPanel.jsx'));
+const RecepcionPanel = lazy(() => import('./RecepcionPanel.jsx'));
+const BarberView = lazy(() => import('./BarberView.jsx'));
+const PublicProducts = lazy(() => import('./PublicProducts.jsx'));
+const PublicMembresias = lazy(() => import('./PublicMembresias.jsx'));
+const LegalPages = lazy(() => import('./LegalPages.jsx'));
 
 // ── Render ────────────────────────────────────────────────────────────────────
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>
       <ScrollToTop />
-      <Routes>
-        <Route path="/" element={<LaFamaBarber />} />
-        <Route path="/admin" element={<AdminPanel />} />
-        <Route path="/recepcion" element={<RecepcionPanel />} />
-        <Route path="/productos" element={<PublicProducts />} />
-        <Route path="/membresias" element={<PublicMembresias />} />
-        <Route path="/inventario" element={<AdminPanel panel="productos" />} />
-        <Route path="/barbero" element={<BarberView />} />
-      </Routes>
+      <Suspense fallback={<main style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#d4a843', background: '#080808' }}>Cargando…</main>}>
+        <Routes>
+          <Route path="/" element={<LaFamaBarber />} />
+          <Route path="/admin" element={<AdminPanel />} />
+          <Route path="/recepcion" element={<RecepcionPanel />} />
+          <Route path="/productos" element={<PublicProducts />} />
+          <Route path="/membresias" element={<PublicMembresias />} />
+          <Route path="/inventario" element={<AdminPanel panel="productos" />} />
+          <Route path="/barbero" element={<BarberView />} />
+          <Route path="/terminos" element={<LegalPages />} />
+          <Route path="/privacidad" element={<LegalPages />} />
+        </Routes>
+      </Suspense>
     </BrowserRouter>
   </StrictMode>
 );
