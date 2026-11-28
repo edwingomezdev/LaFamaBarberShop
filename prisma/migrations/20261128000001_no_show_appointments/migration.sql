@@ -1,0 +1,3 @@
+ALTER TYPE "EstadoCita" ADD VALUE 'NO_ASISTIO';
+
+ALTER TABLE "Cita" ADD COLUMN "notaNoAsistencia" TEXT;

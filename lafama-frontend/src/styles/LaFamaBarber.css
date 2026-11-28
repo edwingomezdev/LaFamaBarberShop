@@ -813,7 +813,7 @@
   .cita-item:last-child { border-bottom: none; }
   .cita-item-estado { flex-shrink: 0; font-size: 8px; letter-spacing: 1.5px; text-transform: uppercase; padding: 4px 9px; }
   .cita-item-info { display: flex; flex-wrap: wrap; gap: 6px 18px; flex: 1; min-width: 200px; }
-  .cita-item-detalle { font-size: 12px; color: var(--gris); font-weight: 300; white-space: nowrap; }
+  .cita-item-detalle { font-size: 12px; color: var(--gris); font-weight: 300; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
   .cita-item-cancelar { flex-shrink: 0; background: none; border: 1px solid rgba(192,57,43,0.3); color: var(--rojo); padding: 6px 14px; font-family: 'Oswald', sans-serif; font-size: 9px; letter-spacing: 2px; text-transform: uppercase; cursor: pointer; transition: all 0.2s; }
   .cita-item-cancelar:hover { background: rgba(192,57,43,0.1); }
   .cita-item-acciones { display: flex; gap: 8px; margin-left: auto; }

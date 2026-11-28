@@ -507,6 +507,7 @@
   .badge-CONFIRMADA { color: var(--verde-claro); border-color: rgba(46,204,113,0.4); background: rgba(46,204,113,0.06); }
   .badge-COMPLETADA { color: var(--azul); border-color: rgba(41,128,185,0.4); background: rgba(41,128,185,0.06); }
   .badge-CANCELADA { color: var(--gris); border-color: rgba(100,100,100,0.3); background: rgba(100,100,100,0.04); }
+  .badge-NO_ASISTIO { color: #ff6565; border-color: rgba(255,80,80,0.55); background: rgba(150,20,20,0.14); }
 
   .badge-nueva {
     font-family: 'Barlow Condensed', sans-serif;
@@ -602,6 +603,15 @@
     background: rgba(46,204,113,0.1);
     border-color: var(--verde-claro);
   }
+
+  .btn-no-asistio { color: #ff6565; border-color: rgba(255,80,80,0.55); }
+  .btn-no-asistio:hover { background: rgba(150,20,20,0.16); border-color: #ff6565; }
+  .agenda-no-show-zero { color: #ff6565; font-size: 11px; text-transform: uppercase; }
+  .agenda-no-show-note { margin: 0 0 10px 76px; color: #ff8c8c; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .barber-no-show-modal { border-color: rgba(255,80,80,0.45); }
+  .barber-no-show-label { display: block; margin: 18px 0 8px; color: var(--blanco); font-size: 12px; letter-spacing: 1px; text-transform: uppercase; }
+  .barber-no-show-textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 100px; padding: 12px; color: var(--blanco); background: var(--negro2); border: 1px solid rgba(255,255,255,0.16); font: inherit; }
+  .barber-no-show-counter { text-align: right; color: var(--gris); font-size: 11px; margin-top: 5px; }
 
   /* CATALOGO CORTES */
   .catalogo-grid {
@@ -972,6 +982,7 @@
 .agenda-entry-details { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
 .agenda-entry-details strong, .agenda-entry-card > div > strong { font-family: 'Barlow Condensed', sans-serif; font-size: 15px; letter-spacing: .5px; color: var(--blanco); }
 .agenda-entry-details > span, .agenda-entry-card > div > span { color: var(--gris); font-size: 12px; overflow-wrap: anywhere; }
+.agenda-entry-details > .agenda-note { white-space: pre-wrap; line-height: 1.5; }
 .agenda-entry-details em { color: var(--oro); font-size: 10px; font-style: normal; letter-spacing: 1px; }
 .agenda-entry-tag { flex: 0 0 auto; color: var(--verde-claro); font-family: 'Barlow Condensed', sans-serif; font-size: 10px; letter-spacing: 1.5px; }
 .agenda-entry-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
@@ -984,6 +995,31 @@
 .agenda-load-error { min-height: 150px; flex-direction: column; align-items: flex-start; justify-content: center; }
 .agenda-load-error strong { font-family: 'Barlow Condensed', sans-serif; font-size: 18px; text-transform: uppercase; letter-spacing: 1px; }
 .agenda-load-error span { color: var(--gris); overflow-wrap: anywhere; }
+
+.barber-extra-overlay { position: fixed; inset: 0; z-index: 300; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0,0,0,.84); }
+.barber-extra-modal { position: relative; width: min(560px, 100%); max-height: min(88vh, 760px); overflow: auto; padding: 30px; background: var(--negro2); border: 1px solid rgba(212,168,67,.4); box-shadow: 0 20px 70px #000b; }
+.barber-extra-close { position: absolute; top: 12px; right: 14px; border: 0; background: none; color: var(--gris); font-size: 26px; cursor: pointer; }
+.barber-extra-eyebrow { color: var(--oro); font: 600 10px 'Barlow Condensed', sans-serif; letter-spacing: 2px; margin-bottom: 8px; }
+.barber-extra-modal h2 { color: var(--blanco); font: 600 26px 'Barlow Condensed', sans-serif; text-transform: uppercase; letter-spacing: 1px; padding-right: 24px; }
+.barber-extra-help { margin: 8px 0 20px; color: var(--gris); font-size: 13px; line-height: 1.5; }
+.barber-extra-list { display: grid; gap: 8px; }
+.barber-extra-option { display: flex; align-items: center; gap: 12px; padding: 13px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.02); cursor: pointer; }
+.barber-extra-option.selected { border-color: rgba(212,168,67,.65); background: rgba(212,168,67,.07); }
+.barber-extra-option input { width: 18px; height: 18px; accent-color: var(--oro); flex: 0 0 auto; }
+.barber-extra-option-copy { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.barber-extra-option-copy strong { color: var(--blanco); font-size: 14px; }
+.barber-extra-option-copy small { color: var(--gris); font-size: 12px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.barber-extra-price { color: var(--oro); white-space: nowrap; font-family: 'Bebas Neue', sans-serif; font-size: 18px; }
+.barber-extra-empty { padding: 14px; background: rgba(255,255,255,.03); color: var(--gris); font-size: 13px; line-height: 1.5; }
+.barber-extra-total { display: flex; justify-content: space-between; margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.1); color: var(--gris); font-size: 13px; }
+.barber-extra-total strong { color: var(--oro); font: 20px 'Bebas Neue', sans-serif; }
+.barber-extra-totals { display: grid; gap: 8px; margin-top: 16px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.1); }
+.barber-extra-totals > div { display: flex; justify-content: space-between; gap: 12px; color: var(--gris); font-size: 12px; }
+.barber-extra-totals strong { color: var(--blanco); font: 18px 'Bebas Neue', sans-serif; }
+.barber-extra-totals .barber-extra-grand-total { margin-top: 4px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.08); color: var(--blanco); font-weight: 600; }
+.barber-extra-totals .barber-extra-grand-total strong { color: var(--oro); font-size: 22px; }
+.barber-extra-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+.barber-extra-actions button:disabled, .barber-extra-close:disabled { opacity: .55; cursor: wait; }
 .agenda-alert button { padding: 6px 10px; border: 1px solid rgba(255,255,255,0.2); background: transparent; color: var(--blanco); font: inherit; cursor: pointer; }
 .agenda-alert button:hover, .agenda-alert button:focus-visible { border-color: var(--oro); color: var(--oro); }
 
@@ -1006,4 +1042,8 @@
   .agenda-entry { grid-template-columns: 46px minmax(0, 1fr); gap: 6px; }
   .agenda-entry-time { font-size: 16px; }
   .agenda-entry-tag { width: 100%; padding-left: 18px; }
+  .barber-extra-modal { padding: 24px 18px; }
+  .barber-extra-modal h2 { font-size: 23px; }
+  .barber-extra-actions { flex-direction: column-reverse; }
+  .barber-extra-actions button { width: 100%; }
 }

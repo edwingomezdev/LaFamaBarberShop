@@ -21,6 +21,10 @@ const CITA_INCLUDE = {
     },
   },
 }
+const CITA_INCLUDE_CON_VENTA = {
+  ...CITA_INCLUDE,
+  venta: { select: { total: true, itemsExtra: true } },
+}
 
 /**
  * Obtiene los servicios activos junto con sus componentes.
@@ -319,6 +323,18 @@ const calcularDuracionTotal = (servicios) => {
   )
 }
 
+const normalizarNota = (nota) => {
+  if (typeof nota !== 'string') return undefined
+  const limpia = nota
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((linea) => linea.replace(/[\t ]+/g, ' ').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+  return limpia || null
+}
+
 /**
  * Agenda una nueva cita.
  */
@@ -370,6 +386,7 @@ const agendar = async ({
   }
 
   validarServiciosRepetidos(servicioIdsNumber)
+  nota = normalizarNota(nota)
 
   /*
    * 1. Verificar barbero.
@@ -527,7 +544,7 @@ const agendarInvitado = async ({ nombreContacto, telefonoContacto, ...datosCita 
 
 const listar = () =>
   prisma.cita.findMany({
-    include: CITA_INCLUDE,
+    include: CITA_INCLUDE_CON_VENTA,
     orderBy: {
       fecha: 'asc',
     },
@@ -596,6 +613,107 @@ const cambiarEstado = async (id, estado) => {
   }
 
   return cita
+}
+
+/** Finaliza una cita desde el panel del barbero y registra los adicionales elegidos
+ *  en la venta pendiente con su nombre y precio actuales como evidencia de caja. */
+const completarComoBarbero = async (id, barberoId, servicioAdicionalIds = []) => {
+  const citaId = Number(id)
+  const idBarbero = Number(barberoId)
+  const ids = [...new Set((servicioAdicionalIds || []).map(Number))]
+  if (ids.some((extraId) => !Number.isInteger(extraId) || extraId <= 0)) {
+    throw createError(400, 'Uno o más servicios adicionales no son válidos')
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const cita = await tx.cita.findUnique({
+      where: { id: citaId },
+      include: { servicios: { include: { servicio: true } } },
+    })
+    if (!cita) throw createError(404, 'Cita no encontrada')
+    if (cita.barberoId !== idBarbero) throw createError(403, 'No puedes modificar citas de otro barbero')
+    if (cita.estado !== 'CONFIRMADA') throw createError(409, 'Solo puedes finalizar una cita confirmada')
+
+    const adicionales = ids.length
+      ? await tx.servicioAdicional.findMany({ where: { id: { in: ids }, activo: true } })
+      : []
+    if (adicionales.length !== ids.length) throw createError(400, 'Uno o más servicios adicionales ya no están disponibles')
+
+    const subtotalServicios = cita.servicios.reduce((total, cs) => total + Number(cs.servicio?.precio || 0), 0)
+    const subtotalExtras = adicionales.reduce((total, item) => total + Number(item.precio || 0), 0)
+    const existente = await tx.venta.findUnique({ where: { citaId: cita.id } })
+    if (existente?.cobrado) throw createError(409, 'La venta de esta cita ya fue cobrada')
+
+    if (existente) {
+      if (adicionales.length) {
+        await tx.ventaExtra.createMany({
+          data: adicionales.map((item) => ({
+            ventaId: existente.id,
+            descripcion: item.descripcion ? `${item.nombre} · ${item.descripcion}` : item.nombre,
+            precio: Number(item.precio),
+          })),
+        })
+      }
+      await tx.venta.update({
+        where: { id: existente.id },
+        data: {
+          subtotalExtras: Number(existente.subtotalExtras || 0) + subtotalExtras,
+          total: Number(existente.total || subtotalServicios) + subtotalExtras,
+        },
+      })
+    } else {
+      await tx.venta.create({
+        data: {
+          citaId: cita.id,
+          barberoId: cita.barberoId,
+          subtotalServicios,
+          subtotalExtras,
+          subtotalProductos: 0,
+          total: subtotalServicios + subtotalExtras,
+          cobrado: false,
+          itemsExtra: adicionales.length ? {
+            create: adicionales.map((item) => ({
+              descripcion: item.descripcion ? `${item.nombre} · ${item.descripcion}` : item.nombre,
+              precio: Number(item.precio),
+            })),
+          } : undefined,
+        },
+      })
+    }
+
+    await tx.cita.update({
+      where: { id: cita.id },
+      data: { estado: 'COMPLETADA', calendarSyncStatus: 'PENDIENTE', calendarSyncIntentos: 0, calendarSyncError: null },
+    })
+    return tx.cita.findUnique({ where: { id: cita.id }, include: CITA_INCLUDE })
+  })
+}
+
+/** Marca que el cliente no se presentó. No crea ni modifica ninguna venta. */
+const registrarInasistencia = async (id, barberoId, comentario) => {
+  const citaId = Number(id)
+  const idBarbero = Number(barberoId)
+  return prisma.$transaction(async (tx) => {
+    const cita = await tx.cita.findUnique({ where: { id: citaId } })
+    if (!cita) throw createError(404, 'Cita no encontrada')
+    if (cita.barberoId !== idBarbero) throw createError(403, 'No puedes modificar citas de otro barbero')
+    if (!['PENDIENTE', 'CONFIRMADA'].includes(cita.estado)) throw createError(409, 'Esta cita ya no se puede marcar como inasistencia')
+
+    const fechaLocal = cita.fecha.toISOString().slice(0, 10)
+    const inicioCita = new Date(`${fechaLocal}T${String(cita.hora).slice(0, 5)}:00-05:00`)
+    if (Number.isNaN(inicioCita.getTime()) || Date.now() < inicioCita.getTime() + 15 * 60 * 1000) {
+      throw createError(409, 'Solo puedes marcar la inasistencia 15 minutos después de la hora de la cita')
+    }
+
+    const venta = await tx.venta.findUnique({ where: { citaId }, select: { id: true } })
+    if (venta) throw createError(409, 'Esta cita ya tiene un registro de caja y no se puede marcar como inasistencia')
+
+    return tx.cita.update({
+      where: { id: citaId },
+      data: { estado: 'NO_ASISTIO', notaNoAsistencia: comentario.trim(), calendarSyncStatus: 'PENDIENTE', calendarSyncIntentos: 0, calendarSyncError: null },
+      include: CITA_INCLUDE,
+    })
+  })
 }
 
 const cancelar = async (id, usuarioId) => {
@@ -702,7 +820,7 @@ const listarPorFecha = (fechaStr) => {
 
   return prisma.cita.findMany({
     where: { fecha: { gte: inicio, lt: fin } },
-    include: CITA_INCLUDE,
+    include: CITA_INCLUDE_CON_VENTA,
     orderBy: { hora: 'asc' },
   })
 }
@@ -726,11 +844,18 @@ const obtenerAgendaBarbero = async ({ barberoId, fecha, servicioId }) => {
     prisma.horarioBarbero.findUnique({ where: { barberoId_diaSemana: { barberoId: idBarbero, diaSemana } } }),
     prisma.diaDescanso.findFirst({ where: { barberoId: idBarbero, fecha: { gte: inicio, lt: fin } } }),
     prisma.cita.findMany({
-      where: { barberoId: idBarbero, fecha: { gte: inicio, lt: fin }, estado: { in: ['PENDIENTE', 'CONFIRMADA', 'COMPLETADA'] } },
+      where: { barberoId: idBarbero, fecha: { gte: inicio, lt: fin }, estado: { in: ['PENDIENTE', 'CONFIRMADA', 'COMPLETADA', 'NO_ASISTIO'] } },
       include: CITA_INCLUDE,
       orderBy: { hora: 'asc' },
     }),
   ])
+
+  const ventasDelDia = citas.length ? await prisma.venta.findMany({
+    where: { citaId: { in: citas.map((cita) => cita.id) } },
+    select: { citaId: true, total: true, itemsExtra: true },
+  }) : []
+  const ventasPorCita = new Map(ventasDelDia.map((venta) => [venta.citaId, venta]))
+  const citasConVenta = citas.map((cita) => ({ ...cita, venta: ventasPorCita.get(cita.id) || null }))
 
   if (!barbero || !barbero.activo) throw createError(404, 'Barbero no disponible')
   const horario = horarioPropio && !horarioPropio.usaHorarioGeneral ? horarioPropio : horarioGeneral
@@ -771,7 +896,7 @@ const obtenerAgendaBarbero = async ({ barberoId, fecha, servicioId }) => {
     } : null,
     servicio,
     horariosDisponibles,
-    citas,
+    citas: citasConVenta,
   }
 }
 
@@ -896,6 +1021,8 @@ module.exports = {
   obtenerAgendaBarbero,
   obtener,
   cambiarEstado,
+  completarComoBarbero,
+  registrarInasistencia,
   cancelar,
   reprogramar,
   horasOcupadas,

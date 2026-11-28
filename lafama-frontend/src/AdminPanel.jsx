@@ -429,6 +429,7 @@ const styles = `
   .badge-CONFIRMADA { color: var(--verde); border-color: rgba(39,174,96,0.4); }
   .badge-CANCELADA { color: var(--gris); border-color: rgba(100,100,100,0.3); }
   .badge-COMPLETADA { color: var(--azul); border-color: rgba(41,128,185,0.4); }
+  .badge-NO_ASISTIO { color: #ff5b5b; border-color: rgba(255,70,70,0.55); background: rgba(150,20,20,0.14); }
 
   /* CARDS GRID */
   .cards-grid {
@@ -920,7 +921,7 @@ function Dashboard({ citas, servicios, barberos }) {
   const confirmadas = citas.filter(c => c.estado === "CONFIRMADA").length;
   const ingresos = citas
     .filter(c => c.estado === "COMPLETADA")
-    .reduce((sum, c) => sum + c.servicios.reduce((s, x) => s + (x.servicio?.precio || 0), 0), 0);
+    .reduce((sum, c) => sum + Number(c.venta?.total ?? c.servicios.reduce((s, x) => s + (x.servicio?.precio || 0), 0)), 0);
 
   const recientes = [...citas].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 5);
 
@@ -1044,8 +1045,8 @@ function CitasPanel({ citas, onRefresh }) {
       {errorAccion && <div role="alert" style={{ color: "#e74c3c", border: "1px solid rgba(231,76,60,.4)", padding: 12, marginBottom: 16, borderRadius: 6 }}>{errorAccion}</div>}
 
       <div className="filter-bar">
-        {["TODAS", "PENDIENTE", "CONFIRMADA", "COMPLETADA", "CANCELADA"].map(f => (
-          <button key={f} className={`filter-btn ${filtro === f ? "active" : ""}`} onClick={() => setFiltro(f)}>{f}</button>
+        {["TODAS", "PENDIENTE", "CONFIRMADA", "COMPLETADA", "CANCELADA", "NO_ASISTIO"].map(f => (
+          <button key={f} className={`filter-btn ${filtro === f ? "active" : ""}`} onClick={() => setFiltro(f)}>{f === "NO_ASISTIO" ? "NO ASISTIÓ" : f}</button>
         ))}
       </div>
 
@@ -1066,7 +1067,7 @@ function CitasPanel({ citas, onRefresh }) {
           </thead>
           <tbody>
             {filtradas.map(c => {
-              const total = c.servicios?.reduce((s, x) => s + (x.servicio?.precio || 0), 0);
+              const total = c.estado === "NO_ASISTIO" ? 0 : Number(c.venta?.total ?? c.servicios?.reduce((s, x) => s + (x.servicio?.precio || 0), 0) ?? 0);
               return (
                 <tr key={c.id}>
                   <td style={{ color: "var(--gris)", fontSize: 11 }}>#{c.id}</td>
@@ -1077,10 +1078,10 @@ function CitasPanel({ citas, onRefresh }) {
                   <td style={{ color: "var(--gris)", fontSize: 12 }}>
                     {new Date(c.fecha).toLocaleDateString("es-CO", { day: "numeric", month: "short" })} · {c.hora}
                   </td>
-                  <td style={{ color: "var(--rojo)", fontFamily: "'Bebas Neue', sans-serif", fontSize: 16 }}>
-                    ${total?.toLocaleString("es-CO")}
+                  <td style={{ color: c.estado === "NO_ASISTIO" ? "#ff6565" : "var(--rojo)", fontFamily: "'Bebas Neue', sans-serif", fontSize: 16 }}>
+                    {c.estado === "NO_ASISTIO" ? "SIN COBRO" : `$${total?.toLocaleString("es-CO")}`}
                   </td>
-                  <td><span className={`badge badge-${c.estado}`}>{c.estado}</span></td>
+                  <td><span className={`badge badge-${c.estado}`}>{c.estado === "NO_ASISTIO" ? "NO ASISTIÓ" : c.estado}</span>{c.notaNoAsistencia && <div style={{ color: "#ff7777", fontSize: 11, marginTop: 6, maxWidth: 220, whiteSpace: "normal" }}>{c.notaNoAsistencia}</div>}</td>
                   <td>
                     <div className="td-actions">
                       {c.estado === "PENDIENTE" && (
@@ -1089,7 +1090,7 @@ function CitasPanel({ citas, onRefresh }) {
                       {c.estado === "CONFIRMADA" && (
                         <button className="btn-sm btn-complete" onClick={() => cambiarEstado(c.id, "COMPLETADA")}>Completar</button>
                       )}
-                      {c.estado !== "CANCELADA" && c.estado !== "COMPLETADA" && (
+                      {c.estado !== "CANCELADA" && c.estado !== "COMPLETADA" && c.estado !== "NO_ASISTIO" && (
                         <button className="btn-sm btn-cancel" onClick={() => cambiarEstado(c.id, "CANCELADA")}>Cancelar</button>
                       )}
                     </div>
@@ -1107,7 +1108,100 @@ function CitasPanel({ citas, onRefresh }) {
 
 // ── SERVICIOS ──
 // ── SERVICIOS ──
+function ServiciosAdicionalesPanel() {
+  const vacio = { nombre: "", descripcion: "", precio: "", orden: 0 };
+  const [items, setItems] = useState([]);
+  const [form, setForm] = useState(vacio);
+  const [editing, setEditing] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await apiFetch("/servicios/adicionales/admin");
+      setItems(Array.isArray(data) ? data : []);
+    } catch (e) { setError(e.error || "No se pudieron cargar los adicionales"); }
+    finally { setLoading(false); }
+  }, []);
+  useEffect(() => { Promise.resolve().then(load); }, [load]);
+
+  const crearNuevo = () => { setEditing(null); setForm({ ...vacio, orden: items.length }); setError(""); setOpen(true); };
+  const editar = (item) => {
+    setEditing(item);
+    setForm({ nombre: item.nombre, descripcion: item.descripcion || "", precio: item.precio, orden: item.orden || 0 });
+    setError(""); setOpen(true);
+  };
+  const guardar = async () => {
+    if (!form.nombre.trim() || Number(form.precio) <= 0) { setError("Escribe el nombre y un precio mayor a cero."); return; }
+    setSaving(true); setError("");
+    try {
+      const body = { nombre: form.nombre.trim(), descripcion: form.descripcion.trim() || null, precio: Number(form.precio), orden: Number(form.orden) || 0 };
+      await apiFetch(editing ? `/servicios/adicionales/${editing.id}` : "/servicios/adicionales", {
+        method: editing ? "PUT" : "POST", body: JSON.stringify(body),
+      });
+      setOpen(false); await load();
+    } catch (e) { setError(e.error || e.message || "No se pudo guardar el adicional"); }
+    finally { setSaving(false); }
+  };
+  const activar = async (item) => {
+    try {
+      if (item.activo) await apiFetch(`/servicios/adicionales/${item.id}`, { method: "DELETE" });
+      else await apiFetch(`/servicios/adicionales/${item.id}`, { method: "PUT", body: JSON.stringify({ activo: true }) });
+      await load();
+    } catch (e) { setError(e.error || "No se pudo actualizar el adicional"); }
+  };
+
+  return <div>
+    <div className="section-header">
+      <div>
+        <div className="section-title">Adicionales para el turno</div>
+        <div style={{ color: "var(--gris)", fontSize: 13, marginTop: 5 }}>El barbero puede agregarlos al finalizar una cita. No aparecen en las reservas en línea.</div>
+      </div>
+      <button className="btn-primary" onClick={crearNuevo}>+ Nuevo adicional</button>
+    </div>
+    {error && !open && <div className="error-msg" role="alert">{error}</div>}
+    {loading ? <div className="loading"><div className="spinner" />Cargando adicionales...</div> : (
+      <div className="cards-grid">
+        {items.map(item => <div key={item.id} className="item-card" style={{ opacity: item.activo ? 1 : .58 }}>
+          <div className="item-card-name">{item.nombre}</div>
+          <div className="item-card-sub" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", lineHeight: 1.5 }}>{item.descripcion || "Sin referencia o detalle"}</div>
+          <div className="item-card-price">${Number(item.precio).toLocaleString("es-CO")}</div>
+          <div className="item-card-sub">{item.activo ? "Disponible para barberos" : "Inactivo"}</div>
+          <div className="item-card-actions">
+            <button className="btn-sm btn-edit" onClick={() => editar(item)}>Editar</button>
+            <button className={`btn-sm ${item.activo ? "btn-delete" : "btn-confirm"}`} onClick={() => activar(item)}>{item.activo ? "Desactivar" : "Activar"}</button>
+          </div>
+        </div>)}
+        {!items.length && <div className="empty">Todavía no hay servicios adicionales. Crea opciones como limpieza facial, cejas o barba.</div>}
+      </div>
+    )}
+    {open && <div className="modal-overlay" onClick={() => setOpen(false)}>
+      <div className="modal" onClick={e => e.stopPropagation()}>
+        <button className="modal-close" onClick={() => setOpen(false)}>✕</button>
+        <div className="modal-title">{editing ? "Editar adicional" : "Nuevo adicional"}</div>
+        <label className="field-label">Nombre</label>
+        <input className="input" maxLength={80} placeholder="Ej.: Limpieza facial" value={form.nombre} onChange={e => setForm(p => ({ ...p, nombre: e.target.value }))} />
+        <label className="field-label">Referencia o detalle (opcional)</label>
+        <textarea className="input" rows={3} maxLength={240} placeholder="Qué incluye o cuándo ofrecerlo" value={form.descripcion} onChange={e => setForm(p => ({ ...p, descripcion: e.target.value }))} style={{ resize: "vertical" }} />
+        <label className="field-label">Precio (COP)</label>
+        <input className="input" type="number" min="1" step="1000" value={form.precio} onChange={e => setForm(p => ({ ...p, precio: e.target.value }))} />
+        <label className="field-label">Orden de aparición</label>
+        <input className="input" type="number" min="0" value={form.orden} onChange={e => setForm(p => ({ ...p, orden: e.target.value }))} />
+        {error && <div className="error-msg" role="alert">{error}</div>}
+        <div className="modal-actions">
+          <button className="btn-full secondary" onClick={() => setOpen(false)}>Cancelar</button>
+          <button className="btn-full primary" onClick={guardar} disabled={saving}>{saving ? "Guardando..." : "Guardar"}</button>
+        </div>
+      </div>
+    </div>}
+  </div>;
+}
+
 function ServiciosPanel({ servicios, onRefresh }) {
+  const [vista, setVista] = useState("servicios");
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({ nombre: "", descripcion: "", precio: "", duracion: "", imagen: "", orden: 0 });
@@ -1214,11 +1308,14 @@ function ServiciosPanel({ servicios, onRefresh }) {
 
   return (
     <div>
+      <div className="filter-bar" role="tablist" aria-label="Catálogo de servicios">
+        <button className={`filter-btn ${vista === "servicios" ? "active" : ""}`} onClick={() => setVista("servicios")}>Servicios de reserva</button>
+        <button className={`filter-btn ${vista === "adicionales" ? "active" : ""}`} onClick={() => setVista("adicionales")}>Adicionales al turno</button>
+      </div>
+      {vista === "adicionales" ? <ServiciosAdicionalesPanel /> : <>
       <div className="section-header">
-        <div className="section-title">Servicios</div>
-        <button className="btn-primary" onClick={openCreate}>
-          + Nuevo Servicio
-        </button>
+        <div><div className="section-title">Servicios de reserva</div><div style={{ color: "var(--gris)", fontSize: 13, marginTop: 5 }}>Estos son los servicios que puede elegir el cliente al reservar.</div></div>
+        <button className="btn-primary" onClick={openCreate}>+ Nuevo Servicio</button>
       </div>
 
       <div className="cards-grid">
@@ -1375,6 +1472,7 @@ function ServiciosPanel({ servicios, onRefresh }) {
           </div>
         </div>
       )}
+      </>}
     </div>
   );
 }
@@ -3045,7 +3143,12 @@ export default function AdminPanel({ panel = "admin" }) {
         const anteriores = previousStatusesRef.current;
         if (anteriores) {
           const canceladas = actuales.filter(c => ['PENDIENTE', 'CONFIRMADA'].includes(anteriores.get(c.id)) && c.estado === 'CANCELADA');
-          if (canceladas.length) {
+          const inasistencias = actuales.filter(c => ['PENDIENTE', 'CONFIRMADA'].includes(anteriores.get(c.id)) && c.estado === 'NO_ASISTIO');
+          if (inasistencias.length) {
+            const c = inasistencias[0];
+            setCitaAlert(`No asistió: ${c.usuario?.nombre || 'Cliente'} · ${c.hora} · ${c.barbero?.nombre || 'Barbero'}`);
+            setTimeout(() => setCitaAlert(''), 8000);
+          } else if (canceladas.length) {
             const c = canceladas[0];
             setCitaAlert(`Cita cancelada: ${c.usuario?.nombre || 'Cliente'} · ${c.hora} · ${c.barbero?.nombre || 'Barbero'}`);
             setTimeout(() => setCitaAlert(''), 8000);

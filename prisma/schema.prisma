@@ -54,6 +54,17 @@ model Servicio {
   componentes ServicioComponente[]
 }
 
+/// Servicios que se pueden agregar al cierre de una cita, pero que no se reservan en línea.
+model ServicioAdicional {
+  id          Int      @id @default(autoincrement())
+  nombre      String
+  descripcion String?
+  precio      Float
+  activo      Boolean  @default(true)
+  orden       Int      @default(0)
+  createdAt   DateTime @default(now())
+}
+
 model ComponenteServicio {
   id          Int     @id @default(autoincrement())
   nombre      String  @unique
@@ -110,6 +121,7 @@ model Cita {
   fecha                   DateTime
   hora                    String
   estado                  EstadoCita           @default(PENDIENTE)
+  notaNoAsistencia        String?
   respuestaAsistencia     RespuestaAsistencia  @default(SIN_RESPUESTA)
   recordatorioEnviadoAt   DateTime?
   recordatorioIntentadoAt DateTime?
@@ -270,6 +282,7 @@ enum EstadoCita {
   CONFIRMADA
   CANCELADA
   COMPLETADA
+  NO_ASISTIO
 }
 
 enum RespuestaAsistencia {

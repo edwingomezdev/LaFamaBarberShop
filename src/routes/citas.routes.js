@@ -15,10 +15,9 @@ const {
 } = require('../controllers/citas.controller')
 const { verificarToken, verificarBarberoToken, soloAdmin, permitirRoles } = require('../middlewares/auth.middleware')
 const validate = require('../middlewares/validate.middleware')
-const { citaSchema, citaInvitadoSchema, estadoSchema, reprogramarCitaSchema } = require('../validators/citas.validator')
+const { citaSchema, citaInvitadoSchema, estadoSchema, reprogramarCitaSchema, finalizarBarberoSchema, noAsistenciaSchema } = require('../validators/citas.validator')
 const prisma = require('../prisma')
 const citasService = require('../services/citas.service')
-const ventasService = require('../services/ventas.service')
 
 // ── Rutas fijas primero (antes de /:id) ──
 
@@ -72,7 +71,8 @@ router.get('/barbero/:barberoId', verificarBarberoToken, async (req, res) => {
       },
       include: {
         usuario: { select: { nombre: true, telefono: true } },
-        servicios: { include: { servicio: true } }
+        servicios: { include: { servicio: true } },
+        venta: { select: { total: true, itemsExtra: true } },
       },
       orderBy: [{ fecha: 'asc' }, { hora: 'asc' }]
     })
@@ -84,7 +84,7 @@ router.get('/barbero/:barberoId', verificarBarberoToken, async (req, res) => {
 })
 
 // Barbero cambia estado con token y solo sobre sus citas
-router.put('/barbero/:citaId/estado', verificarBarberoToken, async (req, res) => {
+router.put('/barbero/:citaId/estado', verificarBarberoToken, validate(finalizarBarberoSchema), async (req, res, next) => {
   try {
     const { estado } = req.body
     const estadosValidos = ['CONFIRMADA', 'COMPLETADA']
@@ -97,23 +97,28 @@ router.put('/barbero/:citaId/estado', verificarBarberoToken, async (req, res) =>
       return res.status(403).json({ error: 'No puedes modificar citas de otro barbero' })
     }
 
-    const cita = await prisma.cita.update({
-      where: { id: Number(req.params.citaId) },
-      data: { estado, calendarSyncStatus: 'PENDIENTE', calendarSyncIntentos: 0, calendarSyncError: null }
-    })
-
-    // El barbero sigue haciendo exactamente lo mismo de siempre.
-    // Esto solo agrega, en segundo plano, el registro de venta
-    // pendiente de cobro para que recepción/admin lo vean en caja.
     if (estado === 'COMPLETADA') {
-      await ventasService.crearVentaPendienteDeCita(cita.id)
+      const cita = await citasService.completarComoBarbero(
+        actual.id,
+        req.barbero.barberoId,
+        req.body.servicioAdicionalIds,
+      )
+      return res.json(cita)
     }
 
+    const cita = await prisma.cita.update({
+      where: { id: actual.id },
+      data: { estado, calendarSyncStatus: 'PENDIENTE', calendarSyncIntentos: 0, calendarSyncError: null }
+    })
     res.json(cita)
-  } catch (e) {
-    console.error(e)
-    res.status(500).json({ error: 'Error interno' })
-  }
+  } catch (e) { next(e) }
+})
+
+router.put('/barbero/:citaId/no-asistio', verificarBarberoToken, validate(noAsistenciaSchema), async (req, res, next) => {
+  try {
+    const cita = await citasService.registrarInasistencia(req.params.citaId, req.barbero.barberoId, req.body.comentario)
+    res.json(cita)
+  } catch (error) { next(error) }
 })
 
 // ── Rutas con parámetro /:id al final ──

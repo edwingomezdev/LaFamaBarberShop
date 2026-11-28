@@ -7,9 +7,11 @@ const {
   actualizarServicio,
   eliminarServicio
 } = require('../controllers/servicios.controller')
-const { verificarToken, soloAdmin } = require('../middlewares/auth.middleware')
+const { verificarToken, verificarBarberoToken, soloAdmin } = require('../middlewares/auth.middleware')
 const validate = require('../middlewares/validate.middleware')
 const { servicioSchema } = require('../validators/servicios.validator')
+const adicionalesService = require('../services/serviciosAdicionales.service')
+const { servicioAdicionalSchema } = require('../validators/serviciosAdicionales.validator')
 
 /**
  * @swagger
@@ -22,6 +24,23 @@ const { servicioSchema } = require('../validators/servicios.validator')
  *         description: Lista de servicios
  */
 router.get('/', obtenerServicios)
+
+// Rutas fijas antes de /:id para que "adicionales" no se interprete como ID.
+router.get('/adicionales/admin', verificarToken, soloAdmin, async (req, res, next) => {
+  try { res.json(await adicionalesService.listarAdmin()) } catch (error) { next(error) }
+})
+router.get('/adicionales', verificarBarberoToken, async (req, res, next) => {
+  try { res.json(await adicionalesService.listar()) } catch (error) { next(error) }
+})
+router.post('/adicionales', verificarToken, soloAdmin, validate(servicioAdicionalSchema), async (req, res, next) => {
+  try { res.status(201).json(await adicionalesService.crear(req.body)) } catch (error) { next(error) }
+})
+router.put('/adicionales/:id', verificarToken, soloAdmin, validate(servicioAdicionalSchema.partial()), async (req, res, next) => {
+  try { res.json(await adicionalesService.actualizar(req.params.id, req.body)) } catch (error) { next(error) }
+})
+router.delete('/adicionales/:id', verificarToken, soloAdmin, async (req, res, next) => {
+  try { res.json(await adicionalesService.desactivar(req.params.id)) } catch (error) { next(error) }
+})
 
 /**
  * @swagger

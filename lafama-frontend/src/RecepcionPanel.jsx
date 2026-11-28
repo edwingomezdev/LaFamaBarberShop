@@ -103,6 +103,7 @@ export default function RecepcionPanel() {
         const anteriores = new Map(prevAgendaRef.current.map(c => [c.id, c]));
         const nuevas = esHoy ? dataAgenda.filter(c => !prevIds.has(c.id)) : [];
         const canceladas = dataAgenda.filter(c => anteriores.has(c.id) && anteriores.get(c.id).estado !== 'CANCELADA' && c.estado === 'CANCELADA');
+        const inasistencias = dataAgenda.filter(c => anteriores.has(c.id) && ['PENDIENTE', 'CONFIRMADA'].includes(anteriores.get(c.id).estado) && c.estado === 'NO_ASISTIO');
         if (nuevas.length > 0) {
           playNotificationSound();
           nuevas.forEach(c => mostrarToast(`Nueva cita: ${c.usuario?.nombre} · ${c.hora} · ${c.barbero?.nombre}`));
@@ -110,6 +111,10 @@ export default function RecepcionPanel() {
         if (canceladas.length > 0) {
           playNotificationSound();
           canceladas.forEach(c => mostrarToast(`Cita cancelada: ${c.usuario?.nombre} · ${c.hora} · ${c.barbero?.nombre}`, 'error'));
+        }
+        if (inasistencias.length > 0) {
+          playNotificationSound();
+          inasistencias.forEach(c => mostrarToast(`No asistió: ${c.usuario?.nombre} · ${c.hora} · ${c.barbero?.nombre}`, 'error'));
         }
       }
       prevAgendaRef.current = dataAgenda;
@@ -364,7 +369,7 @@ export default function RecepcionPanel() {
                           <td>{barbero?.nombre || "Sin asignar"}</td>
                           <td>{c.usuario?.nombre}{c.usuario?.telefono && <div className="rp-td-sub">📞 {c.usuario.telefono}</div>}</td>
                           <td className="rp-td-servicios">{c.servicios.map(cs => cs.servicio.nombre).join(', ')}</td>
-                          <td><span className={`rp-estado rp-estado-${c.estado.toLowerCase()}`}>{c.estado}</span></td>
+                          <td><span className={`rp-estado rp-estado-${c.estado.toLowerCase()}`}>{c.estado === 'NO_ASISTIO' ? 'NO ASISTIÓ · SIN COBRO' : c.estado}</span>{c.notaNoAsistencia && <div className="rp-td-sub rp-no-show-note">{c.notaNoAsistencia}</div>}</td>
                           <td>
                             {c.estado === 'PENDIENTE' && (
                               <button className="rp-btn-mini" disabled={cambiandoEstadoId === c.id} onClick={() => cambiarEstadoCita(c.id, 'CONFIRMADA')}>Confirmar</button>
@@ -372,7 +377,7 @@ export default function RecepcionPanel() {
                             {c.estado === 'CONFIRMADA' && (
                               <button className="rp-btn-mini rp-btn-mini-ok" disabled={cambiandoEstadoId === c.id} onClick={() => cambiarEstadoCita(c.id, 'COMPLETADA')}>Finalizar</button>
                             )}
-                            {(c.estado === 'COMPLETADA' || c.estado === 'CANCELADA') && <span className="rp-td-sub">—</span>}
+                            {(c.estado === 'COMPLETADA' || c.estado === 'CANCELADA' || c.estado === 'NO_ASISTIO') && <span className="rp-td-sub">—</span>}
                           </td>
                         </tr>
                       );
@@ -653,6 +658,8 @@ const estilos = `
   .rp-estado-confirmada { color: #3498db; border-color: rgba(52,152,219,0.4); }
   .rp-estado-completada { color: #27ae60; border-color: rgba(39,174,96,0.4); }
   .rp-estado-cancelada { color: #e74c3c; border-color: rgba(231,76,60,0.4); }
+  .rp-estado-no_asistio { color: #ff5b5b; border-color: rgba(255,70,70,0.55); background: rgba(150,20,20,0.12); }
+  .rp-no-show-note { color: #ff8c8c; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 240px; margin-top: 5px; }
   .rp-servicios-check { display: flex; flex-direction: column; gap: 6px; max-height: 160px; overflow-y: auto; }
   .rp-servicio-check { display: flex; align-items: center; gap: 8px; font-size: 12px; }
   .rp-servicios { list-style: none; padding: 0; margin: 0; font-size: 12px; color: rgba(255,255,255,0.7); display: flex; flex-direction: column; gap: 4px; }

@@ -6,6 +6,12 @@ const getToken = () => localStorage.getItem("barber_token");
 const fechaHoyBogota = () => new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Bogota", year: "numeric", month: "2-digit", day: "2-digit"
 }).format(new Date());
+const puedeMarcarInasistencia = (cita, ahora = Date.now()) => {
+  if (!cita || !["PENDIENTE", "CONFIRMADA"].includes(cita.estado)) return false;
+  const fecha = new Date(cita.fecha).toISOString().slice(0, 10);
+  const inicio = new Date(`${fecha}T${String(cita.hora).slice(0, 5)}:00-05:00`).getTime();
+  return Number.isFinite(inicio) && ahora >= inicio + 15 * 60 * 1000;
+};
 
 const getImageUrl = (img) => {
   if (!img) return "";
@@ -258,6 +264,16 @@ export default function BarberView() {
   const [agendaError, setAgendaError] = useState("");
   const [servicioAgendaId, setServicioAgendaId] = useState("");
   const [servicios, setServicios] = useState([]);
+  const [serviciosAdicionales, setServiciosAdicionales] = useState([]);
+  const [errorAdicionales, setErrorAdicionales] = useState("");
+  const [citaParaFinalizar, setCitaParaFinalizar] = useState(null);
+  const [adicionalesSeleccionados, setAdicionalesSeleccionados] = useState([]);
+  const [finalizandoCita, setFinalizandoCita] = useState(false);
+  const [errorFinalizar, setErrorFinalizar] = useState("");
+  const [citaParaInasistencia, setCitaParaInasistencia] = useState(null);
+  const [comentarioInasistencia, setComentarioInasistencia] = useState("");
+  const [guardandoInasistencia, setGuardandoInasistencia] = useState(false);
+  const [errorInasistencia, setErrorInasistencia] = useState("");
   const [estilosCortes, setEstilosCortes] = useState([]);
   const [zoomItem, setZoomItem] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -381,6 +397,21 @@ export default function BarberView() {
       .catch(() => {});
   }, []);
 
+  const cargarAdicionales = useCallback(async () => {
+    try {
+      const data = await apiFetch("/servicios/adicionales");
+      setServiciosAdicionales(Array.isArray(data) ? data : []);
+      setErrorAdicionales("");
+    } catch (e) {
+      setServiciosAdicionales([]);
+      setErrorAdicionales(e.error || "No se pudo cargar el catálogo de adicionales.");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (barbero) Promise.resolve().then(cargarAdicionales);
+  }, [barbero, cargarAdicionales]);
+
   const loadEstilosCortes = useCallback(async () => {
     try {
       const data = await apiFetch("/estilos-cortes");
@@ -435,6 +466,52 @@ export default function BarberView() {
     addToast({ usuario: { nombre: e.error || "No se pudo actualizar la cita" }, hora: "", servicios: [] });
   }
 };
+
+  const abrirFinalizarCita = (cita) => {
+    setCitaParaFinalizar(cita);
+    setAdicionalesSeleccionados([]);
+    setErrorFinalizar("");
+    cargarAdicionales();
+  };
+
+  const finalizarCita = async () => {
+    if (!citaParaFinalizar || finalizandoCita || errorAdicionales) return;
+    setFinalizandoCita(true);
+    setErrorFinalizar("");
+    try {
+      await apiFetch(`/citas/barbero/${citaParaFinalizar.id}/estado`, {
+        method: "PUT",
+        body: JSON.stringify({ estado: "COMPLETADA", servicioAdicionalIds: adicionalesSeleccionados }),
+      });
+      playAlertSound();
+      setCitaParaFinalizar(null);
+      loadCitas(barbero.id, false);
+    } catch (e) {
+      setErrorFinalizar(e.error || "No se pudo finalizar la cita. Revisa la conexión e inténtalo de nuevo.");
+    } finally {
+      setFinalizandoCita(false);
+    }
+  };
+
+  const registrarInasistencia = async () => {
+    const comentario = comentarioInasistencia.trim();
+    if (!citaParaInasistencia || comentario.length < 5 || guardandoInasistencia) return;
+    setGuardandoInasistencia(true);
+    setErrorInasistencia("");
+    try {
+      await apiFetch(`/citas/barbero/${citaParaInasistencia.id}/no-asistio`, {
+        method: "PUT",
+        body: JSON.stringify({ comentario }),
+      });
+      setCitaParaInasistencia(null);
+      setComentarioInasistencia("");
+      loadCitas(barbero.id, false);
+    } catch (e) {
+      setErrorInasistencia(e.error || "No se pudo registrar la inasistencia. Inténtalo de nuevo.");
+    } finally {
+      setGuardandoInasistencia(false);
+    }
+  };
   const logout = () => {
   setSessionToast({ msg: 'Sesión cerrada', icon: '👋' });
   localStorage.removeItem("barber_token");
@@ -463,7 +540,7 @@ if (!barbero) {
   const confirmadas = citas.filter(c => c.estado === "CONFIRMADA").length;
   const completadas = citas.filter(c => c.estado === "COMPLETADA").length;
   const ingresos = citas.filter(c => c.estado === "COMPLETADA")
-    .reduce((s, c) => s + c.servicios.reduce((x, sv) => x + (sv.servicio?.precio || 0), 0), 0);
+    .reduce((s, c) => s + Number(c.venta?.total ?? c.servicios.reduce((x, sv) => x + (sv.servicio?.precio || 0), 0)), 0);
 
   const citasActivas = citas.filter(c => c.estado !== "CANCELADA");
   const agendaItems = [
@@ -652,7 +729,7 @@ if (!barbero) {
 
                       const c = item.cita;
                       const duracion = c.servicios?.reduce((sum, s) => sum + (s.servicio?.duracion || 0), 0) || 0;
-                      const total = c.servicios?.reduce((sum, s) => sum + (s.servicio?.precio || 0), 0) || 0;
+                      const total = Number(c.venta?.total ?? c.servicios?.reduce((sum, s) => sum + (s.servicio?.precio || 0), 0) ?? 0);
                       const esNueva = nuevasCitas.has(c.id);
                       return (
                         <div className={`agenda-entry agenda-entry-booked ${esNueva ? "agenda-entry-new" : ""}`} key={`cita-${c.id}`}>
@@ -663,15 +740,18 @@ if (!barbero) {
                               <strong>{c.usuario?.nombre || "Cliente"}{esNueva && <em> · NUEVA</em>}</strong>
                               <span>{c.servicios?.map(s => s.servicio?.nombre).join(" + ")} · {duracion} min</span>
                               {c.usuario?.telefono && <span>WhatsApp: {c.usuario.telefono}</span>}
-                              {c.nota && <span>Nota: {c.nota}</span>}
+                              {c.nota && <span className="agenda-note">Nota: {c.nota}</span>}
                             </div>
                             <div className="agenda-entry-actions">
                               <span className={`badge badge-${c.estado}`}>{c.estado}</span>
-                              <strong>${total.toLocaleString("es-CO")}</strong>
+                              {c.estado !== "NO_ASISTIO" && <strong>${total.toLocaleString("es-CO")}</strong>}
+                              {c.estado === "NO_ASISTIO" && <strong className="agenda-no-show-zero">Sin cobro</strong>}
                               {c.estado === "PENDIENTE" && <button className="btn-action btn-completar" onClick={() => cambiarEstado(c.id, "CONFIRMADA")}>Confirmar</button>}
-                              {c.estado === "CONFIRMADA" && <button className="btn-action btn-completar" onClick={() => cambiarEstado(c.id, "COMPLETADA")}>✓ Completar</button>}
+                              {c.estado === "CONFIRMADA" && <button className="btn-action btn-completar" onClick={() => abrirFinalizarCita(c)}>✓ Completar</button>}
+                              {puedeMarcarInasistencia(c, clock.getTime()) && <button className="btn-action btn-no-asistio" onClick={() => { setCitaParaInasistencia(c); setComentarioInasistencia(""); setErrorInasistencia(""); }}>No asistió</button>}
                             </div>
                           </div>
+                          {c.notaNoAsistencia && <div className="agenda-no-show-note">Observación de inasistencia: {c.notaNoAsistencia}</div>}
                         </div>
                       );
                     })}
@@ -781,6 +861,66 @@ if (!barbero) {
           )}
         </div>
       </div>
+
+      {citaParaFinalizar && (
+        <div className="barber-extra-overlay" onClick={() => !finalizandoCita && setCitaParaFinalizar(null)}>
+          <section className="barber-extra-modal" role="dialog" aria-modal="true" aria-labelledby="barber-extra-title" onClick={e => e.stopPropagation()}>
+            <button className="barber-extra-close" type="button" onClick={() => setCitaParaFinalizar(null)} disabled={finalizandoCita}>×</button>
+            <div className="barber-extra-eyebrow">CIERRE DEL TURNO</div>
+            <h2 id="barber-extra-title">¿Qué adicionales realizaste?</h2>
+            <p className="barber-extra-help">Selecciona los servicios extra para sumarlos a la cuenta de {citaParaFinalizar.usuario?.nombre || "tu cliente"}. Si no agregaste nada, continúa sin seleccionar.</p>
+            <div className="barber-extra-list">
+              {serviciosAdicionales.map(item => {
+                const seleccionado = adicionalesSeleccionados.includes(item.id);
+                return <label key={item.id} className={`barber-extra-option ${seleccionado ? "selected" : ""}`}>
+                  <input
+                    type="checkbox"
+                    checked={seleccionado}
+                    onChange={e => setAdicionalesSeleccionados(actual => e.target.checked ? [...actual, item.id] : actual.filter(id => id !== item.id))}
+                  />
+                  <span className="barber-extra-option-copy"><strong>{item.nombre}</strong>{item.descripcion && <small>{item.descripcion}</small>}</span>
+                  <strong className="barber-extra-price">${Number(item.precio).toLocaleString("es-CO")}</strong>
+                </label>;
+              })}
+              {errorAdicionales && <div className="barber-extra-empty" role="alert">{errorAdicionales} No finalices todavía: vuelve a cargar la lista antes de cerrar el turno. <button type="button" className="btn-action" onClick={cargarAdicionales}>Reintentar</button></div>}
+              {!errorAdicionales && !serviciosAdicionales.length && <div className="barber-extra-empty">No hay adicionales activos. Puedes completar el turno; el admin los configura en Servicios → Adicionales al turno.</div>}
+            </div>
+            {(() => {
+              const adicionalTotal = serviciosAdicionales.filter(item => adicionalesSeleccionados.includes(item.id)).reduce((sum, item) => sum + Number(item.precio), 0);
+              const servicioTotal = citaParaFinalizar.servicios?.reduce((sum, item) => sum + Number(item.servicio?.precio || 0), 0) || 0;
+              return <div className="barber-extra-totals">
+                <div><span>Servicios agendados</span><strong>${servicioTotal.toLocaleString("es-CO")}</strong></div>
+                <div><span>Adicionales</span><strong>${adicionalTotal.toLocaleString("es-CO")}</strong></div>
+                <div className="barber-extra-grand-total"><span>Total del turno</span><strong>${(servicioTotal + adicionalTotal).toLocaleString("es-CO")}</strong></div>
+              </div>;
+            })()}
+            {errorFinalizar && <div className="agenda-alert" role="alert">{errorFinalizar}</div>}
+            <div className="barber-extra-actions">
+              <button type="button" className="btn-action" onClick={() => setCitaParaFinalizar(null)} disabled={finalizandoCita}>Volver</button>
+              <button type="button" className="btn-action btn-completar" onClick={finalizarCita} disabled={finalizandoCita || Boolean(errorAdicionales)}>{finalizandoCita ? "Guardando…" : "Finalizar cita"}</button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {citaParaInasistencia && (
+        <div className="barber-extra-overlay" onClick={() => !guardandoInasistencia && setCitaParaInasistencia(null)}>
+          <section className="barber-extra-modal barber-no-show-modal" role="dialog" aria-modal="true" aria-labelledby="barber-no-show-title" onClick={e => e.stopPropagation()}>
+            <button className="barber-extra-close" type="button" onClick={() => setCitaParaInasistencia(null)} disabled={guardandoInasistencia}>×</button>
+            <div className="barber-extra-eyebrow">REGISTRO DE INASISTENCIA</div>
+            <h2 id="barber-no-show-title">¿El cliente no llegó?</h2>
+            <p className="barber-extra-help">La cita quedará marcada en rojo y no generará cobro. Agrega una observación breve para administración y recepción.</p>
+            <label className="barber-no-show-label" htmlFor="barber-no-show-comment">Comentario obligatorio</label>
+            <textarea id="barber-no-show-comment" className="barber-no-show-textarea" value={comentarioInasistencia} onChange={e => setComentarioInasistencia(e.target.value.slice(0, 500))} minLength={5} maxLength={500} placeholder="Ej.: Se esperó 15 minutos; no se presentó ni respondió al contacto." rows={4} />
+            <div className="barber-no-show-counter">{comentarioInasistencia.trim().length}/500 · mínimo 5 caracteres</div>
+            {errorInasistencia && <div className="agenda-alert" role="alert">{errorInasistencia}</div>}
+            <div className="barber-extra-actions">
+              <button type="button" className="btn-action" onClick={() => setCitaParaInasistencia(null)} disabled={guardandoInasistencia}>Volver</button>
+              <button type="button" className="btn-action btn-no-asistio" onClick={registrarInasistencia} disabled={guardandoInasistencia || comentarioInasistencia.trim().length < 5}>{guardandoInasistencia ? "Guardando…" : "Registrar no asistió"}</button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {/* TOASTS */}
       <div className="toast-container">

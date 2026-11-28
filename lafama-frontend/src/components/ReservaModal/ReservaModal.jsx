@@ -176,6 +176,7 @@ export default function ReservaModal({
                 className="form-input"
                 placeholder="Nota para el barbero (opcional)"
                 rows={3}
+                maxLength={500}
                 value={nota}
                 onChange={(e) => onNotaChange(e.target.value)}
                 style={{ resize: "none", marginTop: 16 }}

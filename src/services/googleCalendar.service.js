@@ -51,7 +51,7 @@ const connect = async (code, state) => {
     update: { calendarId: calendar.id, calendarName: calendar.summary, accountEmail: userResponse.data.email || null, refreshTokenEncrypted: encrypt(refreshToken) },
   })
   await prisma.cita.updateMany({
-    where: { OR: [{ estado: { in: ['PENDIENTE', 'CONFIRMADA'] }, fecha: { gte: todayStartUtc() } }, { estado: 'CANCELADA', googleCalendarEventId: { not: null } }] },
+    where: { OR: [{ estado: { in: ['PENDIENTE', 'CONFIRMADA'] }, fecha: { gte: todayStartUtc() } }, { estado: { in: ['CANCELADA', 'NO_ASISTIO'] }, googleCalendarEventId: { not: null } }] },
     data: { calendarSyncStatus: 'PENDIENTE', calendarSyncIntentos: 0, calendarSyncError: null },
   })
 }
@@ -81,14 +81,14 @@ const syncPending = async () => {
     throw error
   }
   if (!integration) return
-  const citas = await prisma.cita.findMany({ where: { calendarSyncStatus: { in: ['PENDIENTE', 'ERROR'] }, calendarSyncIntentos: { lt: 8 }, OR: [{ estado: { in: ['PENDIENTE', 'CONFIRMADA'] }, fecha: { gte: todayStartUtc() } }, { estado: 'CANCELADA', googleCalendarEventId: { not: null } }] }, include: { usuario: true, barbero: true, servicios: { include: { servicio: true } } }, orderBy: { id: 'asc' }, take: 20 })
+  const citas = await prisma.cita.findMany({ where: { calendarSyncStatus: { in: ['PENDIENTE', 'ERROR'] }, calendarSyncIntentos: { lt: 8 }, OR: [{ estado: { in: ['PENDIENTE', 'CONFIRMADA'] }, fecha: { gte: todayStartUtc() } }, { estado: { in: ['CANCELADA', 'NO_ASISTIO'] }, googleCalendarEventId: { not: null } }] }, include: { usuario: true, barbero: true, servicios: { include: { servicio: true } } }, orderBy: { id: 'asc' }, take: 20 })
   if (!citas.length) return
   const accessToken = await getAccess(integration)
   const api = axios.create({ baseURL: `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(integration.calendarId)}/events`, headers: { Authorization: `Bearer ${accessToken}` } })
   for (const cita of citas) {
     const eventId = `lafama${cita.id.toString(16)}`
     try {
-      if (cita.estado === 'CANCELADA') {
+      if (['CANCELADA', 'NO_ASISTIO'].includes(cita.estado)) {
         if (cita.googleCalendarEventId) await api.delete(`/${cita.googleCalendarEventId}`).catch((e) => { if (e.response?.status !== 404) throw e })
       } else {
         const [hour, minute] = cita.hora.split(':').map(Number)
@@ -103,7 +103,7 @@ const syncPending = async () => {
         if (current) await api.put(`/${eventId}`, event)
         else await api.post('', event)
       }
-      await prisma.cita.update({ where: { id: cita.id }, data: { googleCalendarEventId: cita.estado === 'CANCELADA' ? null : eventId, calendarSyncStatus: 'SINCRONIZADO', calendarSyncIntentos: { increment: 1 }, calendarSyncError: null } })
+      await prisma.cita.update({ where: { id: cita.id }, data: { googleCalendarEventId: ['CANCELADA', 'NO_ASISTIO'].includes(cita.estado) ? null : eventId, calendarSyncStatus: 'SINCRONIZADO', calendarSyncIntentos: { increment: 1 }, calendarSyncError: null } })
     } catch (error) {
       await prisma.cita.update({ where: { id: cita.id }, data: { calendarSyncStatus: 'ERROR', calendarSyncIntentos: { increment: 1 }, calendarSyncError: String(error.response?.data?.error?.message || error.message).slice(0, 500) } })
     }
