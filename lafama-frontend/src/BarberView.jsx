@@ -122,32 +122,63 @@ function LoginScreen({ onLogin }) {
   const [selectedBarbero, setSelectedBarbero] = useState("");
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [loadingBarberos, setLoadingBarberos] = useState(true);
 
   useEffect(() => {
-    fetch(`${API}/barberos`)
-      .then(r => r.json())
-      .then(setBarberos)
-      .catch(() => {});
+    let activo = true;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 12000);
+
+    fetch(`${API}/barberos`, { signal: controller.signal })
+      .then(response => {
+        if (!response.ok) throw new Error("No se pudo cargar la lista de barberos");
+        return response.json();
+      })
+      .then(data => {
+        if (!activo) return;
+        if (!Array.isArray(data)) throw new Error("La lista de barberos no tiene un formato válido");
+        setBarberos(data);
+        if (!data.length) setError("No hay barberos disponibles en este momento.");
+      })
+      .catch(() => {
+        if (activo) setError("No pudimos cargar los barberos. Revisa tu conexión e inténtalo de nuevo.");
+      })
+      .finally(() => {
+        window.clearTimeout(timeout);
+        if (activo) setLoadingBarberos(false);
+      });
+
+    return () => {
+      activo = false;
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
   }, []);
 
   const submit = async () => {
+    if (loading) return;
     if (!selectedBarbero) { setError("Selecciona tu nombre"); return; }
     if (!pin || pin.length !== 4) { setError("El PIN debe tener 4 dígitos"); return; }
     setError(""); setLoading(true);
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15000);
     try {
       const res = await fetch(`${API}/barberos/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ barberoId: Number(selectedBarbero), pin })
+        body: JSON.stringify({ barberoId: Number(selectedBarbero), pin }),
+        signal: controller.signal,
       });
       const data = await res.json();
-      if (!res.ok) { setError(data.error || "PIN incorrecto"); setLoading(false); return; }
+      if (!res.ok) { setError(data.error || "PIN incorrecto"); return; }
       onLogin(data.barbero, data.token);
     } catch {
-      setError("Error de conexión");
+      setError(controller.signal.aborted ? "El servidor tardó demasiado en responder. Inténtalo otra vez." : "Error de conexión. Inténtalo otra vez.");
+    } finally {
+      window.clearTimeout(timeout);
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   return (
@@ -185,9 +216,9 @@ function LoginScreen({ onLogin }) {
 
         {error && <div className="error-msg">{error}</div>}
 
-       <button className="btn-login" onClick={submit} disabled={loading}>
-   {loading ? "Verificando..." : "Ver mis citas"}
- </button>
+        <button className="btn-login" onClick={submit} disabled={loading || loadingBarberos || !barberos.length}>
+          {loading ? "Verificando…" : loadingBarberos ? "Cargando barberos…" : barberos.length ? "Ver mis citas" : "Barberos no disponibles"}
+        </button>
 
  <button
    onClick={() => navigate("/")}

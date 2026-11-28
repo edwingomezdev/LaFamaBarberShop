@@ -13,6 +13,12 @@ const PREGUNTAS_ASISTENTE = {
   4: '¡Listo! Revisa los detalles y déjanos tu nombre y teléfono para confirmar.',
 };
 
+const AYUDA_PASO = {
+  1: (count) => count ? `${count} servicio${count === 1 ? "" : "s"} elegido${count === 1 ? "" : "s"}. Pulsa «Siguiente» para escoger barbero.` : "Toca uno o más servicios para comenzar; puedes combinar varios.",
+  2: "Elige un barbero y te llevaré al calendario con sus horarios.",
+  3: "Selecciona un día y luego una hora disponible. Al elegirla, revisaremos tu cita.",
+};
+
 /**
  * Wizard de 4 pasos para reservar cita. Es un componente controlado:
  * todo el estado (servicios/barbero/fecha/hora/nota elegidos) vive en
@@ -114,7 +120,7 @@ export default function ReservaModal({
                   type="button"
                   className={`rm-row ${selectedBarbero?.id === b.id ? "selected" : ""} ${b.aceptaNuevasCitas === false ? "unavailable" : ""}`}
                   disabled={b.aceptaNuevasCitas === false}
-                  onClick={() => onSelectBarbero(b)}
+                  onClick={() => { onSelectBarbero(b); setStep(3); }}
                 >
                   <span
                     className="rm-row-avatar"
@@ -143,9 +149,9 @@ export default function ReservaModal({
                   <p className="rm-empty">No hay horarios disponibles ese día</p>
                 )}
                 {slotsDisponibles.map((t) => (
-                  <div key={t} className={`time-slot ${selectedHora === t ? "selected" : ""}`} onClick={() => onSelectHora(t)}>
+                  <button key={t} type="button" className={`time-slot ${selectedHora === t ? "selected" : ""}`} onClick={() => { onSelectHora(t); setStep(4); }}>
                     {t}
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -189,9 +195,10 @@ export default function ReservaModal({
 
         <div className="rm-actions">
           {step > 1 && <button className="rm-btn-back" onClick={() => setStep(step - 1)}>Atrás</button>}
-          {step < 4 && (
-            <button className="rm-btn-next" disabled={!puedeAvanzar[step]} onClick={() => setStep(step + 1)}>
-              Siguiente
+          {step < 4 && <p className="rm-step-hint" aria-live="polite">{step === 1 ? AYUDA_PASO[1](selectedServicios.length) : AYUDA_PASO[step]}</p>}
+          {step === 1 && (
+            <button type="button" className="rm-btn-next" disabled={!puedeAvanzar[step]} onClick={() => setStep(2)}>
+              Siguiente: elegir barbero
             </button>
           )}
           {step === 4 && (

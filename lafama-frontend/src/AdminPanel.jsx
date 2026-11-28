@@ -2772,14 +2772,14 @@ function PersonalPanel() {
     }
   };
 
-  const roleLabel = { RECEPCION: "Recepción", PRODUCTOS: "Productos" };
+  const roleLabel = { ADMIN: "Administrador", RECEPCION: "Recepción", PRODUCTOS: "Productos" };
 
   return (
     <div>
       <div className="section-header">
         <div>
           <div className="section-title">Personal</div>
-          <div style={{ color: "var(--gris)", fontSize: 13, marginTop: 4 }}>Cuentas con acceso limitado a un solo panel.</div>
+          <div style={{ color: "var(--gris)", fontSize: 13, marginTop: 4 }}>Administra las cuentas de administración, recepción e inventario.</div>
         </div>
         <button className="btn-primary" onClick={openCreate}>+ Nueva cuenta</button>
       </div>
@@ -2801,7 +2801,7 @@ function PersonalPanel() {
             </div>
           </div>
         ))}
-        {personal.length === 0 && <div className="empty" style={{ gridColumn: "1/-1" }}>Aún no hay cuentas de recepción o productos.</div>}
+        {personal.length === 0 && <div className="empty" style={{ gridColumn: "1/-1" }}>Aún no hay cuentas de personal.</div>}
       </div>
 
       {showModal && (
@@ -2819,6 +2819,7 @@ function PersonalPanel() {
             <input className="input" type="password" minLength="6" value={form.password} onChange={e => setForm(p => ({ ...p, password: e.target.value }))} placeholder={editing ? "••••••••" : "Mínimo 6 caracteres"} />
             <label className="field-label">Panel asignado</label>
             <select className="input" value={form.rol} onChange={e => setForm(p => ({ ...p, rol: e.target.value }))}>
+              <option value="ADMIN">Administrador — acceso completo</option>
               <option value="RECEPCION">Recepción — citas</option>
               <option value="PRODUCTOS">Productos — inventario</option>
             </select>

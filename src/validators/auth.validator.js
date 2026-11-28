@@ -13,7 +13,7 @@ const personalSchema = z.object({
   email: z.string().email('Email inválido'),
   password: z.string().min(6, 'La contraseña debe tener al menos 6 caracteres'),
   telefono: z.string().optional(),
-  rol: z.enum(['RECEPCION', 'PRODUCTOS']),
+  rol: z.enum(['ADMIN', 'RECEPCION', 'PRODUCTOS']),
 })
 
 const loginSchema = z.object({

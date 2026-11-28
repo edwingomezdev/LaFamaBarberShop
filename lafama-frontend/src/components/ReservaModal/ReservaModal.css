@@ -165,6 +165,21 @@
   border-top: 1px solid rgba(255,255,255,0.06);
 }
 
+.rm-step-hint {
+  flex: 1;
+  color: var(--gris);
+  font-size: 12px;
+  line-height: 1.4;
+  align-self: center;
+}
+
+.rm-fecha-hora .time-slot {
+  width: 100%;
+  background: transparent;
+  color: var(--blanco);
+  cursor: pointer;
+}
+
 .rm-btn-back {
   background: none;
   border: 1px solid rgba(255,255,255,0.15);

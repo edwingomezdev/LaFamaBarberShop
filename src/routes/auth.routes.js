@@ -122,11 +122,11 @@ router.get('/usuarios', verificarToken, soloAdmin, async (req, res) => {
   }
 })
 
-// Cuentas internas para los paneles de recepción e inventario.
+// Cuentas internas para los paneles de administración, recepción e inventario.
 router.get('/personal', verificarToken, soloAdmin, async (req, res) => {
   try {
     const personal = await prisma.usuario.findMany({
-      where: { rol: { in: ['RECEPCION', 'PRODUCTOS'] } },
+      where: { rol: { in: ['ADMIN', 'RECEPCION', 'PRODUCTOS'] } },
       select: { id: true, nombre: true, email: true, telefono: true, rol: true, createdAt: true },
       orderBy: { createdAt: 'desc' },
     })
@@ -143,8 +143,21 @@ router.put('/personal/:id', verificarToken, soloAdmin, async (req, res) => {
   try {
     const { nombre, email, telefono, rol, password } = req.body
 
-    if (rol && !['RECEPCION', 'PRODUCTOS'].includes(rol)) {
-      return res.status(400).json({ error: "El rol debe ser 'RECEPCION' o 'PRODUCTOS'" })
+    if (rol && !['ADMIN', 'RECEPCION', 'PRODUCTOS'].includes(rol)) {
+      return res.status(400).json({ error: "El rol debe ser 'ADMIN', 'RECEPCION' o 'PRODUCTOS'" })
+    }
+
+    const id = Number(req.params.id)
+    if (String(req.usuario?.id) === String(id) && rol && rol !== 'ADMIN') {
+      return res.status(400).json({ error: 'No puedes quitarte tu propio acceso de administrador' })
+    }
+
+    if (rol && rol !== 'ADMIN') {
+      const objetivo = await prisma.usuario.findUnique({ where: { id }, select: { rol: true } })
+      if (objetivo?.rol === 'ADMIN') {
+        const administradores = await prisma.usuario.count({ where: { rol: 'ADMIN' } })
+        if (administradores <= 1) return res.status(400).json({ error: 'Debe quedar al menos un administrador activo' })
+      }
     }
 
     const data = { nombre, email, telefono, rol }
@@ -177,7 +190,17 @@ router.put('/personal/:id', verificarToken, soloAdmin, async (req, res) => {
 // avisamos en vez de dejar caer un error genérico.
 router.delete('/personal/:id', verificarToken, soloAdmin, async (req, res) => {
   try {
-    await prisma.usuario.delete({ where: { id: Number(req.params.id) } })
+    const id = Number(req.params.id)
+    if (String(req.usuario?.id) === String(id)) {
+      return res.status(400).json({ error: 'No puedes eliminar tu propia cuenta de administrador' })
+    }
+    const objetivo = await prisma.usuario.findUnique({ where: { id }, select: { id: true, rol: true } })
+    if (!objetivo) return res.status(404).json({ error: 'No se encontró la cuenta' })
+    if (objetivo.rol === 'ADMIN') {
+      const administradores = await prisma.usuario.count({ where: { rol: 'ADMIN' } })
+      if (administradores <= 1) return res.status(400).json({ error: 'Debe quedar al menos un administrador activo' })
+    }
+    await prisma.usuario.delete({ where: { id } })
     res.json({ mensaje: 'Cuenta eliminada' })
   } catch (e) {
     if (e.code === 'P2003') {

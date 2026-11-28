@@ -27,7 +27,7 @@ const registro = async ({ nombre, email, password, telefono, aceptaPoliticaDatos
 }
 
 const crearPersonal = async ({ nombre, email, password, telefono, rol }) => {
-  const rolesPermitidos = ['RECEPCION', 'PRODUCTOS']
+  const rolesPermitidos = ['ADMIN', 'RECEPCION', 'PRODUCTOS']
   if (!rolesPermitidos.includes(rol)) {
     throw createError(400, 'El rol de personal no es válido')
   }
