@@ -1111,14 +1111,23 @@ function ServiciosPanel({ servicios, onRefresh }) {
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({ nombre: "", descripcion: "", precio: "", duracion: "", imagen: "", orden: 0 });
+  const [archivoImagen, setArchivoImagen] = useState(null);
+  const [previewImagen, setPreviewImagen] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!previewImagen.startsWith("blob:")) return undefined;
+    return () => URL.revokeObjectURL(previewImagen);
+  }, [previewImagen]);
 
   // ✅ usa el getImageUrl global (arriba del archivo)
 
   const openCreate = () => {
     setEditing(null);
     setForm({ nombre: "", descripcion: "", precio: "", duracion: "", imagen: "", orden: servicios.length });
+    setArchivoImagen(null);
+    setPreviewImagen("");
     setError("");
     setShowModal(true);
   };
@@ -1133,6 +1142,8 @@ function ServiciosPanel({ servicios, onRefresh }) {
       imagen: s.imagen || "",
       orden: s.orden ?? 0
     });
+    setArchivoImagen(null);
+    setPreviewImagen(s.imagen || "");
     setError("");
     setShowModal(true);
   };
@@ -1146,27 +1157,45 @@ function ServiciosPanel({ servicios, onRefresh }) {
         descripcion: form.descripcion,
         precio: Number(form.precio),
         duracion: Number(form.duracion),
-        imagen: form.imagen || null,
         orden: Number(form.orden) || 0
       };
+      if (!archivoImagen) body.imagen = form.imagen || null;
 
+      let servicioGuardado;
       if (editing) {
-        await apiFetch(`/servicios/${editing.id}`, {
+        servicioGuardado = await apiFetch(`/servicios/${editing.id}`, {
           method: "PUT",
           body: JSON.stringify(body)
         });
       } else {
-        await apiFetch("/servicios", {
+        servicioGuardado = await apiFetch("/servicios", {
           method: "POST",
           body: JSON.stringify(body)
         });
+        setEditing(servicioGuardado);
+        onRefresh();
+      }
+
+      if (archivoImagen && !servicioGuardado?.id) {
+        throw new Error("El servicio se guardó, pero no se recibió su identificador para subir la imagen. Edita el servicio e inténtalo de nuevo.");
+      }
+      if (archivoImagen) {
+        const formData = new FormData();
+        formData.append("imagen", archivoImagen);
+        const response = await fetch(`${API}/imagenes/servicios/${servicioGuardado.id}`, {
+          method: "PUT",
+          headers: { Authorization: `Bearer ${getToken()}` },
+          body: formData,
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || "No se pudo subir la imagen del servicio");
       }
 
       setShowModal(false);
       onRefresh();
     } catch (e) {
       setError(
-        e.error ||
+        e.error || e.message ||
         (e.errores ? e.errores.map(x => x.mensaje).join(", ") : "Error")
       );
     }
@@ -1294,19 +1323,38 @@ function ServiciosPanel({ servicios, onRefresh }) {
               onChange={e => setForm(p => ({ ...p, orden: e.target.value }))}
             />
 
-            <label className="field-label">Imagen (URL)</label>
+            <label className="field-label">Imagen (URL, opcional)</label>
             <input
               className="input"
+              placeholder="https://..."
               value={form.imagen}
-              onChange={e => setForm(p => ({ ...p, imagen: e.target.value }))}
+              onChange={e => {
+                setForm(p => ({ ...p, imagen: e.target.value }));
+                setArchivoImagen(null);
+                setPreviewImagen(e.target.value);
+              }}
             />
 
-            {form.imagen && (
+            <label className="field-label" style={{ marginTop: 12 }}>O sube una imagen desde tu computador</label>
+            <input
+              className="input"
+              type="file"
+              accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+              onChange={e => {
+                const archivo = e.target.files?.[0] || null;
+                setArchivoImagen(archivo);
+                setPreviewImagen(archivo ? URL.createObjectURL(archivo) : form.imagen);
+                if (archivo) setForm(p => ({ ...p, imagen: "" }));
+              }}
+            />
+            <small style={{ display: "block", color: "var(--gris)", fontSize: 11, marginTop: 5 }}>JPG, PNG o WEBP · máximo 12 MB</small>
+
+            {previewImagen && (
               <div
                 style={{
                   width: "100%",
                   height: 120,
-                  backgroundImage: `url(${getImageUrl(form.imagen)})`,
+                  backgroundImage: `url(${getImageUrl(previewImagen)})`,
                   backgroundSize: "cover",
                   backgroundPosition: "center",
                   marginTop: 8
