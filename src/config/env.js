@@ -22,6 +22,9 @@ const envSchema = z.object({
   GRAPH_API_VERSION: z.string().default('v23.0'),
   WHATSAPP_REMINDER_TEMPLATE_NAME: z.string().optional(),
   WHATSAPP_REMINDER_LANGUAGE: z.string().default('es_CO'),
+  VAPID_PUBLIC_KEY: z.string().optional(),
+  VAPID_PRIVATE_KEY: z.string().optional(),
+  VAPID_SUBJECT: z.string().default('mailto:danifergo5698@gmail.com'),
 })
 
 const _parsed = envSchema.safeParse(process.env)

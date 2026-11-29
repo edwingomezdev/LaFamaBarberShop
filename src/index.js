@@ -35,6 +35,7 @@ const availabilityRoutes = require('./routes/availability.routes')
 const ventasRoutes = require('./routes/ventas.routes')
 const configuracionRoutes = require('./routes/configuracion.routes')
 const calendarRoutes = require('./routes/calendar.routes')
+const pushRoutes = require('./routes/push.routes')
 const googleCalendar = require('./services/googleCalendar.service')
 const enviarRecordatoriosCitas = require('./jobs/recordatoriosCitas.job')
 const autoConfirmarCitasPendientes = require('./jobs/autoConfirmarCitas.job')
@@ -88,6 +89,7 @@ app.use('/api/availability', availabilityRoutes)
 app.use('/api/ventas', ventasRoutes)
 app.use('/api/configuracion', configuracionRoutes)
 app.use('/api/calendar', calendarRoutes)
+app.use('/api/push', pushRoutes)
 
 // ── Health check (para monitoreo de Railway/Render) ────────────────────────
 // Antes vivía en '/', pero esa ruta ahora debe mostrar el sitio (React).

@@ -39,6 +39,20 @@ model Barbero {
   ventas            Venta[]
   diasDescanso      DiaDescanso[]
   horarios          HorarioBarbero[]
+  pushSubscriptions  BarberoPushSubscription[]
+}
+
+model BarberoPushSubscription {
+  id        Int      @id @default(autoincrement())
+  barberoId Int
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  barbero   Barbero  @relation(fields: [barberoId], references: [id], onDelete: Cascade)
+
+  @@index([barberoId])
 }
 
 model Servicio {

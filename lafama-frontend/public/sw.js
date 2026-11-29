@@ -17,6 +17,34 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+self.addEventListener("push", (event) => {
+  let data = {};
+  try { data = event.data?.json() || {}; } catch { data = { body: event.data?.text() || "Tienes una actualización de tu agenda." }; }
+  event.waitUntil(self.registration.showNotification(data.title || "La Fama Barber", {
+    body: data.body || "Tienes una nueva cita asignada.",
+    icon: "/BarberFL.png",
+    badge: "/BarberFL.png",
+    tag: data.tag || "la-fama-notificacion",
+    data: { url: data.url || "/barbero" },
+    vibrate: [150, 80, 150],
+  }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = new URL(event.notification.data?.url || "/barbero", self.location.origin).href;
+  event.waitUntil((async () => {
+    const clientsList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const client of clientsList) {
+      if (client.url.startsWith(self.location.origin) && "focus" in client) {
+        await client.navigate(target);
+        return client.focus();
+      }
+    }
+    return self.clients.openWindow(target);
+  })());
+});
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);

@@ -18,6 +18,13 @@ const getImageUrl = (img) => {
   return img.startsWith("/") ? API.replace('/api', '') + img : img;
 };
 
+const urlBase64ToUint8Array = (value) => {
+  const padding = '='.repeat((4 - value.length % 4) % 4);
+  const base64 = (value + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = window.atob(base64);
+  return Uint8Array.from(raw, (char) => char.charCodeAt(0));
+};
+
 
 
 const apiFetch = async (path, options = {}) => {
@@ -280,7 +287,8 @@ export default function BarberView() {
   const [toasts, setToasts] = useState([]);
   const [sessionToast, setSessionToast] = useState(null);
   const [nuevasCitas, setNuevasCitas] = useState(new Set());
-  const [notifPermission, setNotifPermission] = useState(Notification.permission);
+  const [notifPermission, setNotifPermission] = useState(() => ('Notification' in window ? Notification.permission : 'unsupported'));
+  const [pushStatus, setPushStatus] = useState('checking');
   const [clock, setClock] = useState(new Date());
   const [refreshProgress, setRefreshProgress] = useState(0);
   const [activeTab, setActiveTab] = useState("citas");
@@ -335,13 +343,6 @@ export default function BarberView() {
             setNuevasCitas(prev => new Set([...prev, c.id]));
 
             // Notificación del navegador
-            if (Notification.permission === "granted") {
-              new Notification("✂️ Nueva cita — La Fama Barber", {
-                body: `${c.usuario?.nombre} · ${c.hora} · ${c.servicios?.map(s => s.servicio?.nombre).join(", ")}`,
-                icon: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✂️</text></svg>"
-              });
-            }
-
             // Quitar el badge "nueva" después de 10s
             setTimeout(() => {
               setNuevasCitas(prev => { const s = new Set(prev); s.delete(c.id); return s; });
@@ -351,7 +352,7 @@ export default function BarberView() {
 
         confirmadas.forEach(c => {
           addToast(c, "✓ Cita confirmada");
-          if (Notification.permission === "granted") {
+          if (typeof Notification !== 'undefined' && Notification.permission === "granted") {
             new Notification("✓ Cita confirmada — La Fama Barber", {
               body: `${c.usuario?.nombre} · ${c.hora} · la cita quedó confirmada.`,
               icon: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✂️</text></svg>"
@@ -361,7 +362,7 @@ export default function BarberView() {
 
         canceladas.forEach(c => {
           addToast(c, "✕ Cita cancelada por el cliente");
-          if (Notification.permission === "granted") {
+          if (typeof Notification !== 'undefined' && Notification.permission === "granted") {
             new Notification("✕ Cita cancelada — La Fama Barber", {
               body: `${c.usuario?.nombre} · ${c.hora} · el espacio quedó libre.`,
             });
@@ -450,9 +451,60 @@ export default function BarberView() {
   }, [barbero, loadCitas, loadEstilosCortes]);
 
   const requestNotifPermission = async () => {
-    const perm = await Notification.requestPermission();
-    setNotifPermission(perm);
+    if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      setPushStatus('unsupported');
+      return;
+    }
+    try {
+      const perm = await Notification.requestPermission();
+      setNotifPermission(perm);
+      if (perm !== 'granted') {
+        setPushStatus(perm === 'denied' ? 'denied' : 'idle');
+        return;
+      }
+      const keyResponse = await fetch(`${API}/push/vapid-public-key`);
+      const keyData = await keyResponse.json();
+      if (!keyResponse.ok || !keyData.enabled || !keyData.publicKey) {
+        setPushStatus('unconfigured');
+        return;
+      }
+      const registration = await navigator.serviceWorker.ready;
+      const existing = await registration.pushManager.getSubscription();
+      const subscription = existing || await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
+      });
+      await apiFetch('/push/barbero/subscription', {
+        method: 'POST',
+        body: JSON.stringify(subscription),
+      });
+      setPushStatus('active');
+    } catch (error) {
+      console.error('No se pudo activar el aviso push:', error);
+      setPushStatus('error');
+    }
   };
+
+  useEffect(() => {
+    if (!barbero || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      setPushStatus('unsupported');
+      return;
+    }
+    let cancelled = false;
+    Promise.all([
+      fetch(`${API}/push/vapid-public-key`).then(response => response.json()),
+      navigator.serviceWorker.ready.then(registration => registration.pushManager.getSubscription()),
+    ])
+      .then(async ([config, subscription]) => {
+        if (cancelled) return;
+        if (!config.enabled) { setPushStatus('unconfigured'); return; }
+        if (!subscription) { setPushStatus('idle'); return; }
+        await apiFetch('/push/barbero/subscription', { method: 'POST', body: JSON.stringify(subscription) });
+        if (!cancelled) setPushStatus('active');
+      })
+      .catch(() => { if (!cancelled) setPushStatus('error'); });
+    return () => { cancelled = true; };
+  }, [barbero]);
 
  const cambiarEstado = async (citaId, estado) => {
   try {
@@ -513,6 +565,21 @@ export default function BarberView() {
     }
   };
   const logout = () => {
+  // Desvincula este dispositivo para que un teléfono compartido no siga
+  // mostrando notificaciones después de cerrar sesión.
+  void (async () => {
+    try {
+      const registration = await navigator.serviceWorker?.ready;
+      const subscription = await registration?.pushManager?.getSubscription();
+      if (subscription) {
+        await apiFetch('/push/barbero/subscription', {
+          method: 'DELETE',
+          body: JSON.stringify({ endpoint: subscription.endpoint }),
+        });
+        await subscription.unsubscribe();
+      }
+    } catch { /* cerrar sesión debe funcionar aunque no haya conexión */ }
+  })();
   setSessionToast({ msg: 'Sesión cerrada', icon: '👋' });
   localStorage.removeItem("barber_token");
   localStorage.removeItem("barbero");
@@ -600,13 +667,22 @@ if (!barbero) {
         </div>
 
         {/* BANNER NOTIFICACIONES */}
-        {activeTab === "citas" && notifPermission === "default" && (
+        {activeTab === "citas" && ['idle', 'checking', 'unconfigured', 'denied', 'error'].includes(pushStatus) && (
           <div className="notif-banner">
             <span className="notif-banner-text">
-              🔔 Activa las notificaciones del navegador para recibir alertas de nuevas citas aunque estés en otra pestaña
+              {pushStatus === 'unconfigured'
+                ? 'Las notificaciones están listas en el panel, pero falta configurar las claves push del servidor.'
+                : pushStatus === 'denied'
+                  ? 'Las notificaciones están bloqueadas en el navegador. Permítelas desde los ajustes del sitio.'
+                  : pushStatus === 'error'
+                    ? 'No se pudieron activar las notificaciones. Revisa la conexión e inténtalo de nuevo.'
+                    : 'Activa avisos en este dispositivo para enterarte de nuevas citas aunque la app esté en segundo plano.'}
             </span>
-            <button className="btn-allow" onClick={requestNotifPermission}>Activar notificaciones</button>
+            {['idle', 'error'].includes(pushStatus) && <button className="btn-allow" onClick={requestNotifPermission}>Activar notificaciones</button>}
           </div>
+        )}
+        {activeTab === "citas" && pushStatus === 'active' && (
+          <div className="notif-banner"><span className="notif-banner-text">🔔 Avisos de nuevas citas activos en este dispositivo.</span></div>
         )}
 
         {/* STATS */}

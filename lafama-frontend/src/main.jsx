@@ -29,7 +29,7 @@ const PublicMembresias = lazy(() => import('./PublicMembresias.jsx'));
 const LegalPages = lazy(() => import('./LegalPages.jsx'));
 const StaffAppHome = lazy(() => import('./StaffAppHome.jsx'));
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   });

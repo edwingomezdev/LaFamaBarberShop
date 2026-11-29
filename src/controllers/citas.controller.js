@@ -1,8 +1,12 @@
 const citasService = require('../services/citas.service')
+const pushNotifications = require('../services/pushNotifications.service')
 
 const agendarCita = async (req, res, next) => {
   try {
     const cita = await citasService.agendar({ ...req.body, usuarioId: req.usuario.id })
+    void pushNotifications.notifyNewAppointment(cita).catch((error) => {
+      console.error('No se pudo notificar la nueva cita al barbero:', error)
+    })
     res.status(201).json(cita)
   } catch (err) { next(err) }
 }
@@ -59,6 +63,9 @@ const agendaDeHoy = async (req, res, next) => {
 const walkIn = async (req, res, next) => {
   try {
     const cita = await citasService.agendarWalkIn(req.body)
+    void pushNotifications.notifyNewAppointment(cita).catch((error) => {
+      console.error('No se pudo notificar el turno al barbero:', error)
+    })
     res.status(201).json(cita)
   } catch (err) { next(err) }
 }
