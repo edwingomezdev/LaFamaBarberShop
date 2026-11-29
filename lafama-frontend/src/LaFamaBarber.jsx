@@ -1150,7 +1150,7 @@ export default function App() {
       }} />}
 
       {showConfirm && confirmData && (
-        <div className="modal-overlay" onClick={() => setShowConfirm(false)}>
+        <div className="modal-overlay confirm-modal-overlay" onClick={() => setShowConfirm(false)}>
           <div className="confirm-modal" onClick={e => e.stopPropagation()}>
             <div className="confirm-icon">✓</div>
             <div className="confirm-title">{confirmData.estado === 'CONFIRMADA' ? '¡CITA CONFIRMADA!' : 'SOLICITUD REGISTRADA'}</div>
@@ -1161,10 +1161,10 @@ export default function App() {
               <div className="confirm-row"><span className="confirm-row-key">Fecha</span><span className="confirm-row-val">{formatFecha(confirmData.fecha)}</span></div>
               <div className="confirm-row"><span className="confirm-row-key">Hora</span><span className="confirm-row-val">{confirmData.hora}</span></div>
             </div>
-            <p className="calendar-reminder-note">Para recibir un aviso de Google, agrega esta cita a tu calendario. La notificación dependerá de los recordatorios configurados en tu cuenta.</p>
+            <p className="calendar-reminder-note">Elige cómo guardar la cita. Google Calendar se abre en otra pestaña; el archivo .ics sirve para Apple Calendar, Outlook y otras apps compatibles.</p>
             <div className="calendar-reminder-actions">
               <a className="btn-primary" href={buildGoogleCalendarUrl(confirmData)} target="_blank" rel="noopener noreferrer">AÑADIR A GOOGLE CALENDAR</a>
-              <button className="calendar-ics-button" type="button" onClick={() => downloadAppointmentIcs(confirmData)}>DESCARGAR ARCHIVO .ICS</button>
+              <button className="calendar-ics-button" type="button" onClick={() => downloadAppointmentIcs(confirmData)}>DESCARGAR PARA APPLE / OUTLOOK (.ICS)</button>
             </div>
             <button className="btn-primary" style={{ width: '100%' }} onClick={() => setShowConfirm(false)}>PERFECTO</button>
           </div>

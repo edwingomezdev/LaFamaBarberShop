@@ -775,6 +775,9 @@
   .modal-toggle button { background: none; border: none; color: var(--rojo); cursor: pointer; font-family: 'Oswald', sans-serif; font-size: 13px; letter-spacing: 1px; text-decoration: underline; }
 
   .confirm-modal { background: var(--negro2); border: 1px solid var(--rojo); padding: 52px 48px; width: 100%; max-width: 480px; text-align: center; animation: slideUp 0.3s ease; }
+  .confirm-modal-overlay { z-index: 12000; box-sizing: border-box; padding: max(12px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom)); overflow-y: auto; }
+  .confirm-modal { box-sizing: border-box; width: min(480px, 100%); max-height: calc(100vh - max(24px, env(safe-area-inset-top)) - max(24px, env(safe-area-inset-bottom))); overflow-y: auto; overscroll-behavior: contain; border-radius: 12px; padding: clamp(22px, 5vw, 36px); }
+  @supports (height: 100dvh) { .confirm-modal { max-height: calc(100dvh - max(24px, env(safe-area-inset-top)) - max(24px, env(safe-area-inset-bottom))); } }
   .confirm-icon { width: 70px; height: 70px; border: 2px solid var(--rojo); display: flex; align-items: center; justify-content: center; font-size: 30px; margin: 0 auto 24px; background: rgba(192,57,43,0.1); color: var(--rojo); }
   .confirm-title { font-family: 'Bebas Neue', sans-serif; font-size: 42px; letter-spacing: 3px; margin-bottom: 8px; }
   .confirm-sub { font-size: 14px; color: var(--gris); font-family: 'Crimson Pro', serif; font-style: italic; margin-bottom: 28px; }
@@ -935,6 +938,19 @@
 
     /* Toast */
     .toast { bottom: 80px; right: 16px; left: 16px; max-width: none; }
+  }
+
+  @media (max-width: 480px) {
+    .confirm-modal { padding: 24px 18px; }
+    .confirm-icon { width: 52px; height: 52px; margin-bottom: 16px; }
+    .confirm-title { font-size: 29px; line-height: 1.05; }
+    .confirm-sub { margin-bottom: 18px; }
+    .confirm-details { padding: 12px 14px; margin-bottom: 20px; }
+    .confirm-row { gap: 12px; }
+    .confirm-row-val { text-align: right; overflow-wrap: anywhere; }
+    .calendar-reminder-note { margin: 0 0 12px; }
+    .calendar-reminder-actions .btn-primary,
+    .calendar-ics-button { min-height: 46px; padding: 12px 10px; letter-spacing: 1px; }
   }
 
   /* Promociones administrables de temporada */

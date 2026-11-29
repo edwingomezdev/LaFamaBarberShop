@@ -17,6 +17,7 @@ const citaInvitadoSchema = citaSchema.extend({
 })
 
 const finalizarBarberoSchema = z.object({
+  estado: z.enum(['CONFIRMADA', 'COMPLETADA'], { errorMap: () => ({ message: 'Estado no válido' }) }),
   servicioAdicionalIds: z.array(z.number().int().positive()).max(20).optional().default([]),
 })
 
