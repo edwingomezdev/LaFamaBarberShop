@@ -485,7 +485,9 @@ const agendar = async ({
     // Serializa reservas del mismo barbero y fecha para evitar que dos
     // solicitudes simultáneas ocupen el mismo espacio.
     const bookingLock = `lafama:${barberoIdNumber}:${fecha}`
-    await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', bookingLock)
+    // pg_advisory_xact_lock devuelve void; conviértelo a text para que
+    // Prisma pueda deserializar el resultado sin fallar dentro de la transacción.
+    await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))::text', bookingLock)
     const disponibilidadActual = await availabilityEngine.getAvailableSlots(barberoIdNumber, fecha, duracionTotal)
     if (!disponibilidadActual.includes(hora)) {
       throw createError(409, 'Ese horario acaba de ocuparse; elige otro espacio disponible')
@@ -784,7 +786,7 @@ const reprogramar = async ({ id, fecha, hora, usuarioId }) => {
   if (!slots.includes(hora)) throw createError(409, 'Ese horario ya no está disponible; elige otro')
   return prisma.$transaction(async (tx) => {
     const bookingLock = `lafama:${cita.barberoId}:${fecha}`
-    await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', bookingLock)
+    await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))::text', bookingLock)
     const disponibilidadActual = await availabilityEngine.getAvailableSlots(
       cita.barberoId,
       fecha,
