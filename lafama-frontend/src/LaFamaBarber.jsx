@@ -6,7 +6,6 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
 import ReservaModal from "./components/ReservaModal";
-import WelcomeAssistant from "./components/WelcomeAssistant";
 import { API } from "./services/api";
 
 const RITUAL_VIDEO_FALLBACKS = [
@@ -45,11 +44,11 @@ function getImageUrl(img) {
   return img;
 }
 
-async function fetchWithTimeout(url, timeoutMs = 12000) {
+async function fetchWithTimeout(url, timeoutMs = 12000, options = {}) {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, { signal: controller.signal });
+    return await fetch(url, { ...options, signal: controller.signal });
   } finally {
     window.clearTimeout(timeout);
   }
@@ -255,38 +254,55 @@ const CAROUSEL_SLIDES = [
 
 function TimedVideoStack({ sources = [], interval = 5000, className = '' }) {
   const [activeIndex, setActiveIndex] = useState(0);
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined');
   const videoRefs = useRef([]);
+  const stackRef = useRef(null);
 
   useEffect(() => {
-    if (sources.length < 2) return;
+    const stack = stackRef.current;
+    if (!stack) return undefined;
+    if (typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setVisible(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: '160px' });
+    observer.observe(stack);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!visible || sources.length < 2) return undefined;
     const timer = setInterval(() => {
       setActiveIndex((prev) => (prev + 1) % sources.length);
     }, interval);
     return () => clearInterval(timer);
-  }, [sources.length, interval]);
+  }, [visible, sources.length, interval]);
 
   const safeIndex = activeIndex < sources.length ? activeIndex : 0;
 
   useEffect(() => {
     const current = videoRefs.current[safeIndex];
-    if (current) {
+    if (visible && current) {
       current.currentTime = 0;
       current.play().catch(() => { });
     }
-  }, [safeIndex]);
+  }, [safeIndex, visible]);
 
   return (
-    <div className={`timed-video-stack ${className}`}>
+    <div ref={stackRef} className={`timed-video-stack ${className}`}>
       {sources.map((src, i) => (
         <video
           key={src}
           ref={(el) => (videoRefs.current[i] = el)}
-          src={src}
+          src={visible && i === safeIndex ? src : undefined}
           className={`timed-video ${i === safeIndex ? 'is-active' : ''}`}
           muted
           loop
           playsInline
-          autoPlay
+          preload={visible && i === safeIndex ? 'metadata' : 'none'}
+          autoPlay={visible && i === safeIndex}
         />
       ))}
     </div>
@@ -571,6 +587,8 @@ export default function App() {
   const [vista, setVista] = useState('home');
   const [miMembresia, setMiMembresia] = useState(null);
   const [showReservaModal, setShowReservaModal] = useState(false);
+  const [reservando, setReservando] = useState(false);
+  const [errorReserva, setErrorReserva] = useState('');
   const [flippedServicios, setFlippedServicios] = useState(() => new Set());
   const [citaEditando, setCitaEditando] = useState(null);
   const [fechaReprogramacion, setFechaReprogramacion] = useState('');
@@ -578,6 +596,15 @@ export default function App() {
   const [cargandoReprogramacion, setCargandoReprogramacion] = useState(false);
 
   const showToast = (msg, type = 'success') => setToast({ msg, type });
+  const abrirReserva = () => { setErrorReserva(''); setShowReservaModal(true); };
+  const cerrarReserva = useCallback(() => { setShowReservaModal(false); setErrorReserva(''); }, []);
+  const seleccionarBarberoReserva = (barbero) => {
+    setSelectedBarbero(barbero);
+    setSelectedFecha(null);
+    setSelectedHora('');
+    setSlotsDisponibles([]);
+    setErrorReserva('');
+  };
 
   const cargarServicios = useCallback(async () => {
     setLoadingSvcs(true); setErrorServicios('');
@@ -701,7 +728,19 @@ export default function App() {
     }
   }, [token, fetchMisCitas, fetchMiMembresia]);
 
-  const toggleServicio = (s) => setSelectedServicios(prev => prev.find(x => x.id === s.id) ? prev.filter(x => x.id !== s.id) : [...prev, s]);
+  const toggleServicio = (s) => {
+    setErrorReserva('');
+    setSelectedServicios(prev => prev.find(x => x.id === s.id) ? prev.filter(x => x.id !== s.id) : [...prev, s]);
+    setSelectedHora('');
+    setSlotsDisponibles([]);
+  };
+
+  const seleccionarFechaReserva = (fecha) => {
+    setErrorReserva('');
+    setSelectedFecha(fecha);
+    setSelectedHora('');
+    setSlotsDisponibles([]);
+  };
 
   const toggleFlip = (id) => setFlippedServicios(prev => {
     const next = new Set(prev);
@@ -712,21 +751,33 @@ export default function App() {
   const totalPrecio = selectedServicios.reduce((s, x) => s + x.precio, 0);
 
   const reservar = async ({ nombreContacto, telefonoContacto, aceptaRecordatoriosWhatsapp, aceptaTerminos } = {}) => {
-    if (!selectedServicios.length) { showToast('Selecciona al menos un servicio', 'error'); return; }
-    if (!selectedBarbero) { showToast('Elige un barbero', 'error'); return; }
-    if (!selectedFecha) { showToast('Selecciona una fecha', 'error'); return; }
-    if (!selectedHora) { showToast('Selecciona un horario', 'error'); return; }
-    if (!aceptaTerminos) { showToast('Acepta los términos y la política de datos para continuar', 'error'); return; }
+    if (reservando) return false;
+    if (!selectedServicios.length) { setErrorReserva('Selecciona al menos un servicio.'); return false; }
+    if (!selectedBarbero) { setErrorReserva('Elige un barbero.'); return false; }
+    if (!selectedFecha || !selectedHora) { setErrorReserva('Selecciona una fecha y un horario disponible.'); return false; }
+    if (String(nombreContacto || '').trim().length < 2) { setErrorReserva('Escribe tu nombre para continuar.'); return false; }
+    const digitosTelefono = String(telefonoContacto || '').replace(/\D/g, '');
+    if (digitosTelefono.length < 10 || digitosTelefono.length > 15) { setErrorReserva('Escribe un número de teléfono válido, con 10 a 15 dígitos.'); return false; }
+    if (!aceptaTerminos) { setErrorReserva('Acepta los términos y la política de datos para continuar.'); return false; }
+    setReservando(true);
+    setErrorReserva('');
     try {
-      const r = await fetch(`${API}/citas${usuario ? '' : '/invitado'}`, {
+      const r = await fetchWithTimeout(`${API}/citas${usuario ? '' : '/invitado'}`, 25000, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(usuario && token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ barberoId: selectedBarbero.id, fecha: formatFechaLocal(selectedFecha), hora: selectedHora, servicioIds: selectedServicios.map(s => s.id), nota, nombreContacto, telefonoContacto, aceptaRecordatoriosWhatsapp, aceptaTerminos })
       });
       const data = await r.json();
-      if (!r.ok) { showToast(data.error || 'Error al agendar', 'error'); }
-      else { setConfirmData(data); setShowConfirm(true); setShowReservaModal(false); setSelectedServicios([]); setSelectedBarbero(null); setSelectedFecha(null); setSelectedHora(''); setNota(''); if (usuario) fetchMisCitas(); }
-    } catch { showToast('Error de conexión', 'error'); }
+      if (!r.ok) { setErrorReserva(data.error || 'No pudimos confirmar la cita. Revisa el horario y vuelve a intentar.'); return false; }
+      setConfirmData(data); setShowConfirm(true); setShowReservaModal(false); setSelectedServicios([]); setSelectedBarbero(null); setSelectedFecha(null); setSelectedHora(''); setNota('');
+      if (usuario) fetchMisCitas();
+      return true;
+    } catch (error) {
+      setErrorReserva(error.name === 'AbortError' ? 'El servidor está tardando en responder. Intenta de nuevo en unos segundos.' : 'No se pudo conectar. Revisa tu conexión e inténtalo otra vez.');
+      return false;
+    } finally {
+      setReservando(false);
+    }
   };
 
   const cancelarCita = async (id) => {
@@ -766,17 +817,26 @@ export default function App() {
     } catch (error) { showToast(error.message || 'Error de conexión', 'error'); }
   };
 
+  const slotsRequestRef = useRef(0);
   const fetchSlotsDisponibles = useCallback(async () => {
-    if (!selectedBarbero || !selectedFecha || !selectedServicios.length) { setSlotsDisponibles([]); return; }
+    const requestId = ++slotsRequestRef.current;
+    if (!selectedBarbero || !selectedFecha || !selectedServicios.length) {
+      setSlotsDisponibles([]);
+      setLoadingSlots(false);
+      return;
+    }
     setLoadingSlots(true);
     try {
       const fecha = formatFechaLocal(selectedFecha);
       const servicioIds = selectedServicios.map(s => s.id).join(',');
-      const r = await fetch(`${API}/citas/slots-disponibles?barberoId=${selectedBarbero.id}&fecha=${fecha}&servicioIds=${servicioIds}`);
+      const r = await fetchWithTimeout(`${API}/citas/slots-disponibles?barberoId=${selectedBarbero.id}&fecha=${fecha}&servicioIds=${servicioIds}`, 12000);
       const data = await r.json();
-      setSlotsDisponibles(Array.isArray(data) ? data : []);
-    } catch { setSlotsDisponibles([]); }
-    setLoadingSlots(false);
+      if (requestId === slotsRequestRef.current) setSlotsDisponibles(r.ok && Array.isArray(data) ? data : []);
+    } catch {
+      if (requestId === slotsRequestRef.current) setSlotsDisponibles([]);
+    } finally {
+      if (requestId === slotsRequestRef.current) setLoadingSlots(false);
+    }
   }, [selectedBarbero, selectedFecha, selectedServicios]);
 
   useEffect(() => {
@@ -802,14 +862,14 @@ export default function App() {
         miMembresia={miMembresia}
         onHome={() => setVista('home')}
         onMisCitas={() => setVista('citas')}
-        onReservar={() => setShowReservaModal(true)}
+        onReservar={abrirReserva}
         onLogout={logout}
         onEntrar={() => setShowAuth(true)}
       />
 
       {vista === 'home' && (<>
         <HeroCarousel
-          onReservar={() => setShowReservaModal(true)}
+          onReservar={abrirReserva}
           onServicios={() => document.getElementById('servicios')?.scrollIntoView({ behavior: 'smooth' })}
         />
 
@@ -937,7 +997,7 @@ export default function App() {
             ) : (
               <p className="booking-cta-copy">Agenda en pocos pasos: elige el servicio, tu barbero y un horario disponible. Puedes reservar con tu cuenta o como invitado.</p>
             )}
-            <button className="btn-reservar" style={{ margin: 0 }} onClick={() => setShowReservaModal(true)}>
+            <button className="btn-reservar" style={{ margin: 0 }} onClick={abrirReserva}>
               CONTINUAR CON TU RESERVA →
             </button>
           </div>
@@ -1106,15 +1166,20 @@ export default function App() {
 
 
       {showReservaModal && <ReservaModal
-        onClose={() => setShowReservaModal(false)}
+        onClose={cerrarReserva}
         servicios={servicios}
         barberos={barberos}
+        loadingServicios={loadingSvcs}
+        loadingBarberos={loadingBarbs}
+        errorServicios={errorServicios}
+        errorBarberos={errorBarberos}
+        onRetryCatalogs={() => { cargarServicios(); cargarBarberos(); }}
         selectedServicios={selectedServicios}
         onToggleServicio={toggleServicio}
         selectedBarbero={selectedBarbero}
-        onSelectBarbero={setSelectedBarbero}
+        onSelectBarbero={seleccionarBarberoReserva}
         selectedFecha={selectedFecha}
-        onSelectFecha={setSelectedFecha}
+        onSelectFecha={seleccionarFechaReserva}
         selectedHora={selectedHora}
         onSelectHora={setSelectedHora}
         slotsDisponibles={slotsDisponibles}
@@ -1124,6 +1189,9 @@ export default function App() {
         totalPrecio={totalPrecio}
         usuario={usuario}
         onConfirmar={reservar}
+        reservando={reservando}
+        errorReserva={errorReserva}
+        onClearError={() => setErrorReserva('')}
         onGoogleLogin={() => { window.location.href = `${API.replace(/\/api\/?$/, '')}/api/auth/google`; }}
       />}
 
@@ -1164,19 +1232,11 @@ export default function App() {
           <FaMapMarkerAlt className="mab-icon" />
           <span className="mab-label">Ubicación</span>
         </button>
-        <button className="mab-item mab-cta" onClick={() => setShowReservaModal(true)}>
+        <button className="mab-item mab-cta" onClick={abrirReserva}>
           <FaCut className="mab-icon" />
           <span className="mab-label">Reservar</span>
         </button>
       </div>
-
-      {vista === "home" && <WelcomeAssistant
-        onReserve={() => setShowReservaModal(true)}
-        onServices={() => {
-          setVista("home");
-          window.setTimeout(() => document.getElementById("servicios")?.scrollIntoView({ behavior: "smooth" }), 100);
-        }}
-      />}
 
       {promocionActiva && <div className="promotion-dialog-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setPromocionActiva(null); }}>
         <section className="promotion-dialog" role="dialog" aria-modal="true" aria-labelledby="promotion-dialog-title">
@@ -1185,7 +1245,7 @@ export default function App() {
           <div className="promotion-dialog-copy"><span className="promotion-kicker">LA FAMA · NOVEDADES</span><h2 id="promotion-dialog-title">{promocionActiva.titulo}</h2>
             {promocionActiva.descripcion && <p>{promocionActiva.descripcion}</p>}
             <a className="promotion-cta" href={promocionActiva.ctaUrl || '#reservar'} onClick={event => {
-              if (!promocionActiva.ctaUrl || promocionActiva.ctaUrl === '#reservar') { event.preventDefault(); setPromocionActiva(null); setShowReservaModal(true); }
+              if (!promocionActiva.ctaUrl || promocionActiva.ctaUrl === '#reservar') { event.preventDefault(); setPromocionActiva(null); abrirReserva(); }
               else setPromocionActiva(null);
             }}>{promocionActiva.ctaTexto || 'Ver más'} <span aria-hidden="true">→</span></a>
           </div>

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Calendario from "../Calendario";
 import { getImageUrl } from "../../services/api";
 import "./ReservaModal.css";
@@ -30,6 +30,11 @@ export default function ReservaModal({
   onClose,
   servicios,
   barberos,
+  loadingServicios,
+  loadingBarberos,
+  errorServicios,
+  errorBarberos,
+  onRetryCatalogs,
   selectedServicios,
   onToggleServicio,
   selectedBarbero,
@@ -46,26 +51,51 @@ export default function ReservaModal({
   usuario,
   onConfirmar,
   onGoogleLogin,
+  reservando = false,
+  errorReserva = '',
+  onClearError,
 }) {
   const [step, setStep] = useState(() => !usuario && !selectedServicios.length && !selectedBarbero ? 0 : !selectedServicios.length ? 1 : !selectedBarbero ? 2 : 3);
   const [nombreContacto, setNombreContacto] = useState(usuario?.nombre || '');
   const [telefonoContacto, setTelefonoContacto] = useState(usuario?.telefono || '');
   const [aceptaTerminos, setAceptaTerminos] = useState(false);
+  const telefonoDigitos = telefonoContacto.replace(/\D/g, '');
+  const pendientesValidacion = [
+    nombreContacto.trim().length < 2 && 'Escribe tu nombre.',
+    (telefonoDigitos.length < 10 || telefonoDigitos.length > 15) && 'Ingresa un teléfono válido (10 a 15 dígitos).',
+    !aceptaTerminos && 'Acepta los términos y la política de datos.',
+  ].filter(Boolean);
+
+  useEffect(() => {
+    const overflowAnterior = document.body.style.overflow;
+    const cerrarConEscape = (event) => { if (event.key === 'Escape' && !reservando) onClose(); };
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', cerrarConEscape);
+    return () => {
+      document.body.style.overflow = overflowAnterior;
+      window.removeEventListener('keydown', cerrarConEscape);
+    };
+  }, [onClose, reservando]);
 
   const puedeAvanzar = {
     1: selectedServicios.length > 0,
     2: !!selectedBarbero,
-    3: !!selectedFecha && !!selectedHora,
+    3: !!selectedFecha && !!selectedHora && slotsDisponibles.includes(selectedHora) && !loadingSlots,
   };
 
+  const cambiarNombre = (value) => { onClearError?.(); setNombreContacto(value); };
+  const cambiarTelefono = (value) => { onClearError?.(); setTelefonoContacto(value); };
+
   return (
-    <div className="rm-overlay" onClick={onClose}>
-      <div className="rm-modal" onClick={(e) => e.stopPropagation()}>
-        <button className="rm-close" onClick={onClose}>×</button>
+    <div className="rm-overlay" onClick={() => !reservando && onClose()}>
+      <div className="rm-modal" role="dialog" aria-modal="true" aria-label="Reservar una cita" onClick={(e) => e.stopPropagation()}>
+        <button className="rm-close" type="button" onClick={onClose} disabled={reservando} aria-label="Cerrar reserva">×</button>
 
         {step === 0 ? (
           <div className="rm-welcome">
-            <span className="rm-welcome-mark">✂</span>
+            <span className="rm-welcome-mark">
+              <img src="/la-fama-logo-reserva.png" alt="La Fama Barber All-Star" />
+            </span>
             <p className="rm-chat-kicker">ASISTENTE DE RESERVAS</p>
             <h2>¡Hola! Te ayudo a encontrar tu cita.</h2>
             <p>Elige el servicio, el barbero y un horario disponible. Puedes reservar sin crear una cuenta.</p>
@@ -94,7 +124,7 @@ export default function ReservaModal({
         </div>
 
         <div className="rm-body">
-          {step === 1 && (
+          {step === 1 && (loadingServicios ? <p className="rm-empty" role="status">Cargando servicios…</p> : errorServicios ? <div className="rm-feedback" role="alert">{errorServicios}<button type="button" className="rm-retry" onClick={onRetryCatalogs}>Reintentar</button></div> : servicios.length === 0 ? <p className="rm-empty">Aún no hay servicios disponibles.</p> : (
             <div className="rm-list">
               {servicios.map((s) => {
                 const sel = selectedServicios.some((x) => x.id === s.id);
@@ -110,9 +140,9 @@ export default function ReservaModal({
                 );
               })}
             </div>
-          )}
+          ))}
 
-          {step === 2 && (
+          {step === 2 && (loadingBarberos ? <p className="rm-empty" role="status">Cargando barberos…</p> : errorBarberos ? <div className="rm-feedback" role="alert">{errorBarberos}<button type="button" className="rm-retry" onClick={onRetryCatalogs}>Reintentar</button></div> : barberos.length === 0 ? <p className="rm-empty">Aún no hay barberos disponibles.</p> : (
             <div className="rm-list">
               {barberos.map((b) => (
                 <button
@@ -120,7 +150,7 @@ export default function ReservaModal({
                   type="button"
                   className={`rm-row ${selectedBarbero?.id === b.id ? "selected" : ""} ${b.aceptaNuevasCitas === false ? "unavailable" : ""}`}
                   disabled={b.aceptaNuevasCitas === false}
-                  onClick={() => { onSelectBarbero(b); setStep(3); }}
+                  onClick={() => { onClearError?.(); onSelectBarbero(b); }}
                 >
                   <span
                     className="rm-row-avatar"
@@ -136,7 +166,7 @@ export default function ReservaModal({
                 </button>
               ))}
             </div>
-          )}
+          ))}
 
           {step === 3 && (
             <div className="rm-fecha-hora">
@@ -144,12 +174,12 @@ export default function ReservaModal({
               <label className="form-label">Hora disponible</label>
               <div className="times-grid">
                 {!selectedFecha && <p className="rm-empty">Elige una fecha en el calendario</p>}
-                {selectedFecha && loadingSlots && <p className="rm-empty">Cargando horarios...</p>}
+                {selectedFecha && loadingSlots && <p className="rm-empty" role="status">Buscando horarios disponibles…</p>}
                 {selectedFecha && !loadingSlots && slotsDisponibles.length === 0 && (
-                  <p className="rm-empty">No hay horarios disponibles ese día</p>
+                  <p className="rm-empty">No hay horarios disponibles ese día. Prueba con otra fecha.</p>
                 )}
                 {slotsDisponibles.map((t) => (
-                  <button key={t} type="button" className={`time-slot ${selectedHora === t ? "selected" : ""}`} onClick={() => { onSelectHora(t); setStep(4); }}>
+                  <button key={t} type="button" disabled={loadingSlots} className={`time-slot ${selectedHora === t ? "selected" : ""}`} onClick={() => { onClearError?.(); onSelectHora(t); }}>
                     {t}
                   </button>
                 ))}
@@ -165,10 +195,10 @@ export default function ReservaModal({
               <div className="summary-row"><span className="summary-key">Hora</span><span className="summary-val">{selectedHora}</span></div>
               <div className="rm-contact-fields">
                 <label>Tu nombre
-                  <input className="form-input" autoComplete="name" placeholder="Nombre y apellido" value={nombreContacto} onChange={(event) => setNombreContacto(event.target.value)} />
+                  <input className="form-input" autoComplete="name" placeholder="Nombre y apellido" value={nombreContacto} maxLength={120} onChange={(event) => cambiarNombre(event.target.value)} />
                 </label>
                 <label>Tu teléfono
-                  <input className="form-input" type="tel" inputMode="tel" autoComplete="tel" placeholder="+57 300 123 4567" value={telefonoContacto} onChange={(event) => setTelefonoContacto(event.target.value)} />
+                  <input className="form-input" type="tel" inputMode="tel" autoComplete="tel" placeholder="+57 300 123 4567" value={telefonoContacto} maxLength={20} onChange={(event) => cambiarTelefono(event.target.value)} />
                 </label>
                 {!usuario && <small>Reservas como invitado: no necesitas crear una cuenta ni dar tu correo.</small>}
               </div>
@@ -178,12 +208,12 @@ export default function ReservaModal({
                 rows={3}
                 maxLength={500}
                 value={nota}
-                onChange={(e) => onNotaChange(e.target.value)}
+                onChange={(e) => { onClearError?.(); onNotaChange(e.target.value); }}
                 style={{ resize: "none", marginTop: 16 }}
               />
               <p className="rm-calendar-hint">Al confirmar podrás añadir la cita a Google Calendar para que te recuerde según la configuración de tu cuenta.</p>
               <label className="legal-consent">
-                <input type="checkbox" checked={aceptaTerminos} onChange={(event) => setAceptaTerminos(event.target.checked)} />
+                <input type="checkbox" checked={aceptaTerminos} onChange={(event) => { onClearError?.(); setAceptaTerminos(event.target.checked); }} />
                 <span>Leí y acepto los <a href="/terminos" target="_blank" rel="noreferrer">Términos del servicio</a> y la <a href="/privacidad" target="_blank" rel="noreferrer">Política de tratamiento de datos</a>.</span>
               </label>
               <div className="summary-total">
@@ -197,17 +227,17 @@ export default function ReservaModal({
         <div className="rm-actions">
           {step > 1 && <button className="rm-btn-back" onClick={() => setStep(step - 1)}>Atrás</button>}
           {step < 4 && <p className="rm-step-hint" aria-live="polite">{step === 1 ? AYUDA_PASO[1](selectedServicios.length) : AYUDA_PASO[step]}</p>}
-          {step === 1 && (
-            <button type="button" className="rm-btn-next" disabled={!puedeAvanzar[step]} onClick={() => setStep(2)}>
-              Siguiente: elegir barbero
-            </button>
-          )}
+          {step >= 1 && step <= 3 && <button type="button" className="rm-btn-next" disabled={!puedeAvanzar[step]} onClick={() => { onClearError?.(); setStep(step + 1); }}>
+            {step === 1 ? 'Siguiente: elegir barbero' : step === 2 ? 'Siguiente: elegir horario' : 'Siguiente: confirmar cita'}
+          </button>}
           {step === 4 && (
-            <button className="btn-reservar" style={{ marginTop: 0 }} disabled={!aceptaTerminos || nombreContacto.trim().length < 2 || telefonoContacto.replace(/\D/g, '').length < 10} onClick={() => onConfirmar({ nombreContacto, telefonoContacto, aceptaRecordatoriosWhatsapp: false, aceptaTerminos })}>
-              CONFIRMAR CITA
+            <button type="button" className="btn-reservar" style={{ marginTop: 0 }} disabled={reservando || pendientesValidacion.length > 0} onClick={() => onConfirmar({ nombreContacto, telefonoContacto, aceptaRecordatoriosWhatsapp: false, aceptaTerminos })}>
+              {reservando ? 'ENVIANDO RESERVA…' : 'CONFIRMAR CITA'}
             </button>
           )}
         </div>
+        {step === 4 && pendientesValidacion.length > 0 && <p className="rm-validation-hint" aria-live="polite">Para confirmar: {pendientesValidacion.join(' ')}</p>}
+        {step === 4 && errorReserva && <p className="rm-feedback rm-submit-error" role="alert">{errorReserva}</p>}
         </>}
       </div>
     </div>
