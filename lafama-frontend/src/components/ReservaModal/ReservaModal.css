@@ -1,7 +1,7 @@
 .rm-overlay {
   position: fixed;
   inset: 0;
-  z-index: 250;
+  z-index: 12000;
   background: rgba(0,0,0,0.9);
   display: flex;
   align-items: center;
@@ -240,10 +240,20 @@
 .rm-retry { display: block; margin-top: 8px; padding: 0; border: 0; background: none; color: var(--oro, #d4a843); text-decoration: underline; cursor: pointer; }
 
 @media (max-width: 600px) {
-  .rm-overlay { padding: env(safe-area-inset-top) 0 0; align-items: flex-end; }
-  .rm-modal { width: 100%; max-height: calc(100dvh - env(safe-area-inset-top) - 8px); border-left: 0; border-right: 0; border-bottom: 0; }
+  .rm-overlay { padding: max(env(safe-area-inset-top), 8px) 0 env(safe-area-inset-bottom); align-items: flex-end; }
+  .rm-modal {
+    width: 100%;
+    height: min(90vh, 760px);
+    max-height: calc(100vh - max(env(safe-area-inset-top), 8px) - env(safe-area-inset-bottom));
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+  }
+  @supports (height: 100dvh) {
+    .rm-modal { height: min(90dvh, 760px); max-height: calc(100dvh - max(env(safe-area-inset-top), 8px) - env(safe-area-inset-bottom)); }
+  }
   .rm-step-label { display: none; }
-  .rm-body { padding: 16px 18px; }
+  .rm-body { min-height: 0; flex: 1 1 auto; overflow-y: auto; touch-action: pan-y; overscroll-behavior-y: contain; padding: 16px 18px; }
   .rm-stepper { padding: 18px 52px 0 18px; }
   .rm-assistant-message { margin: 16px 18px 0; }
   .times-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
