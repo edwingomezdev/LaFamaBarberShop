@@ -37,7 +37,8 @@ if (googleOAuthEnabled) passport.use(new GoogleStrategy({
       { expiresIn: '7d' }
     )
 
-    return done(null, { usuario, token })
+    const usuarioPublico = { id: usuario.id, nombre: usuario.nombre, email: usuario.email, telefono: usuario.telefono || null, rol: usuario.rol }
+    return done(null, { usuario: usuarioPublico, token })
   } catch (e) {
     return done(e, null)
   }

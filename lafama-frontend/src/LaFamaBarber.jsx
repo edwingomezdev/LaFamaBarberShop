@@ -155,11 +155,14 @@ function ModalAuth({ onClose, onLogin }) {
   const submit = async () => {
     setError(''); setLoading(true);
     try {
-      const url = modo === 'login' ? `${API}/auth/login` : `${API}/auth/registro`;
-      const body = modo === 'login' ? { email: form.email, password: form.password } : { ...form, aceptaPoliticaDatos };
-      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (modo === 'registro') {
+        const registro = await fetch(`${API}/auth/registro`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...form, aceptaPoliticaDatos }) });
+        const registroData = await registro.json();
+        if (!registro.ok) { setError(registroData.error || registroData.errores?.[0]?.mensaje || 'No se pudo crear la cuenta.'); return; }
+      }
+      const r = await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: form.email, password: form.password }) });
       const data = await r.json();
-      if (!r.ok) { setError(data.error || data.errores?.[0]?.mensaje || 'Error'); }
+      if (!r.ok) { setError(data.error || data.errores?.[0]?.mensaje || 'No se pudo iniciar sesión.'); }
       else { localStorage.setItem('token', data.token); localStorage.setItem('usuario', JSON.stringify(data.usuario)); onLogin(data.usuario, data.token); onClose(); }
     } catch { setError('Error de conexión con el servidor'); }
     setLoading(false);
@@ -587,6 +590,7 @@ export default function App() {
   const [vista, setVista] = useState('home');
   const [miMembresia, setMiMembresia] = useState(null);
   const [showReservaModal, setShowReservaModal] = useState(false);
+  const reservaTrasLoginRef = useRef(false);
   const [reservando, setReservando] = useState(false);
   const [errorReserva, setErrorReserva] = useState('');
   const [flippedServicios, setFlippedServicios] = useState(() => new Set());
@@ -672,6 +676,9 @@ export default function App() {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setToken(googleToken);
       setUsuario(usr);
+      const abrirReservaTrasLogin = sessionStorage.getItem('reservaTrasLogin') === '1';
+      sessionStorage.removeItem('reservaTrasLogin');
+      if (abrirReservaTrasLogin) setShowReservaModal(true);
       window.history.replaceState({}, '', '/');
       sessionStorage.setItem('bienvenido', usr.nombre);
       if (usr.rol === 'ADMIN') navigate('/admin');
@@ -752,6 +759,7 @@ export default function App() {
 
   const reservar = async ({ nombreContacto, telefonoContacto, aceptaRecordatoriosWhatsapp, aceptaTerminos } = {}) => {
     if (reservando) return false;
+    if (!usuario || !token) { setErrorReserva('Inicia sesión o crea una cuenta para reservar y guardar tu historial.'); return false; }
     if (!selectedServicios.length) { setErrorReserva('Selecciona al menos un servicio.'); return false; }
     if (!selectedBarbero) { setErrorReserva('Elige un barbero.'); return false; }
     if (!selectedFecha || !selectedHora) { setErrorReserva('Selecciona una fecha y un horario disponible.'); return false; }
@@ -762,9 +770,9 @@ export default function App() {
     setReservando(true);
     setErrorReserva('');
     try {
-      const r = await fetchWithTimeout(`${API}/citas${usuario ? '' : '/invitado'}`, 25000, {
+      const r = await fetchWithTimeout(`${API}/citas`, 25000, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(usuario && token ? { Authorization: `Bearer ${token}` } : {}) },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ barberoId: selectedBarbero.id, fecha: formatFechaLocal(selectedFecha), hora: selectedHora, servicioIds: selectedServicios.map(s => s.id), nota, nombreContacto, telefonoContacto, aceptaRecordatoriosWhatsapp, aceptaTerminos })
       });
       const data = await r.json();
@@ -995,7 +1003,7 @@ export default function App() {
                 {selectedBarbero && <span>con {selectedBarbero.nombre}</span>}
               </div>
             ) : (
-              <p className="booking-cta-copy">Agenda en pocos pasos: elige el servicio, tu barbero y un horario disponible. Puedes reservar con tu cuenta o como invitado.</p>
+              <p className="booking-cta-copy">Agenda en pocos pasos y guarda tu historial de visitas en tu cuenta.</p>
             )}
             <button className="btn-reservar" style={{ margin: 0 }} onClick={abrirReserva}>
               CONTINUAR CON TU RESERVA →
@@ -1132,12 +1140,13 @@ export default function App() {
 
       <Footer />
 
-      {showAuth && <ModalAuth onClose={() => setShowAuth(false)} onLogin={(u, t) => {
+      {showAuth && <ModalAuth onClose={() => { setShowAuth(false); reservaTrasLoginRef.current = false; }} onLogin={(u, t) => {
         setUsuario(u);
         setToken(t);
         setTimeout(() => showToast(`¡Bienvenido, ${u.nombre}! 👋`), 100);
         if (u.rol === 'ADMIN') navigate('/admin');
         else if (u.rol === 'RECEPCION') navigate('/recepcion');
+        else if (reservaTrasLoginRef.current) { reservaTrasLoginRef.current = false; setShowReservaModal(true); }
       }} />}
 
       {showConfirm && confirmData && (
@@ -1188,11 +1197,12 @@ export default function App() {
         onNotaChange={setNota}
         totalPrecio={totalPrecio}
         usuario={usuario}
+        onRequestLogin={() => { reservaTrasLoginRef.current = true; setShowReservaModal(false); setShowAuth(true); }}
         onConfirmar={reservar}
         reservando={reservando}
         errorReserva={errorReserva}
         onClearError={() => setErrorReserva('')}
-        onGoogleLogin={() => { window.location.href = `${API.replace(/\/api\/?$/, '')}/api/auth/google`; }}
+        onGoogleLogin={() => { sessionStorage.setItem('reservaTrasLogin', '1'); window.location.href = `${API.replace(/\/api\/?$/, '')}/api/auth/google`; }}
       />}
 
       {/* Botones flotantes: WhatsApp + Instagram en un solo contenedor fijo */}

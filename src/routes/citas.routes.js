@@ -18,6 +18,7 @@ const validate = require('../middlewares/validate.middleware')
 const { citaSchema, citaInvitadoSchema, estadoSchema, reprogramarCitaSchema, finalizarBarberoSchema, noAsistenciaSchema } = require('../validators/citas.validator')
 const prisma = require('../prisma')
 const citasService = require('../services/citas.service')
+const { maskPhoneForBarber } = require('../utils/phoneMask')
 
 // ── Rutas fijas primero (antes de /:id) ──
 
@@ -76,7 +77,10 @@ router.get('/barbero/:barberoId', verificarBarberoToken, async (req, res) => {
       },
       orderBy: [{ fecha: 'asc' }, { hora: 'asc' }]
     })
-    res.json(citas)
+    res.json(citas.map((cita) => {
+      const { telefono, ...usuario } = cita.usuario || {}
+      return { ...cita, usuario: { ...usuario, telefonoParcial: maskPhoneForBarber(telefono) } }
+    }))
   } catch (e) {
     console.error(e)
     res.status(500).json({ error: 'Error interno' })

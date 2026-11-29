@@ -987,6 +987,17 @@
 .agenda-entry-tag { flex: 0 0 auto; color: var(--verde-claro); font-family: 'Barlow Condensed', sans-serif; font-size: 10px; letter-spacing: 1.5px; }
 .agenda-entry-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
 .agenda-entry-actions > strong { font-family: 'Bebas Neue', sans-serif; font-size: 18px; color: var(--oro); }
+.agenda-entry-actions .btn-action {
+  flex: 0 0 106px;
+  width: 106px;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  line-height: 1.2;
+  transition: transform .18s ease, box-shadow .18s ease, background-color .18s ease, border-color .18s ease, color .18s ease;
+}
 .agenda-entry-new .agenda-entry-card { animation: filaNuevaPulse 2s ease infinite; }
 .agenda-alert, .agenda-load-error { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; padding: 14px 16px; border: 1px solid rgba(231,76,60,0.35); background: rgba(192,57,43,0.08); color: var(--blanco); font-size: 13px; }
 .agenda-cancel-alert { display: grid; gap: 6px; margin: 0 0 16px; padding: 14px 16px; border: 1px solid rgba(212,168,67,.36); background: rgba(212,168,67,.06); color: var(--gris); font-size: 12px; }
@@ -996,14 +1007,15 @@
 .agenda-load-error strong { font-family: 'Barlow Condensed', sans-serif; font-size: 18px; text-transform: uppercase; letter-spacing: 1px; }
 .agenda-load-error span { color: var(--gris); overflow-wrap: anywhere; }
 
-.barber-extra-overlay { position: fixed; inset: 0; z-index: 300; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0,0,0,.84); }
-.barber-extra-modal { position: relative; width: min(560px, 100%); max-height: min(88vh, 760px); overflow: auto; padding: 30px; background: var(--negro2); border: 1px solid rgba(212,168,67,.4); box-shadow: 0 20px 70px #000b; }
+.barber-extra-overlay { position: fixed; inset: 0; z-index: 300; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0,0,0,.72); backdrop-filter: blur(3px); }
+.barber-extra-modal { position: relative; width: min(560px, 100%); max-height: min(88vh, 760px); overflow: auto; padding: 30px; background: var(--negro2); border: 1px solid rgba(212,168,67,.4); border-radius: 14px; box-shadow: 0 20px 70px #000b; animation: barber-modal-enter .22s ease-out both; }
+@keyframes barber-modal-enter { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
 .barber-extra-close { position: absolute; top: 12px; right: 14px; border: 0; background: none; color: var(--gris); font-size: 26px; cursor: pointer; }
 .barber-extra-eyebrow { color: var(--oro); font: 600 10px 'Barlow Condensed', sans-serif; letter-spacing: 2px; margin-bottom: 8px; }
 .barber-extra-modal h2 { color: var(--blanco); font: 600 26px 'Barlow Condensed', sans-serif; text-transform: uppercase; letter-spacing: 1px; padding-right: 24px; }
 .barber-extra-help { margin: 8px 0 20px; color: var(--gris); font-size: 13px; line-height: 1.5; }
 .barber-extra-list { display: grid; gap: 8px; }
-.barber-extra-option { display: flex; align-items: center; gap: 12px; padding: 13px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.02); cursor: pointer; }
+.barber-extra-option { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 13px 15px; border: 1px solid rgba(255,255,255,.1); border-radius: 8px; background: rgba(255,255,255,.02); cursor: pointer; transition: transform .18s ease, border-color .18s ease, background-color .18s ease, box-shadow .18s ease; }
 .barber-extra-option.selected { border-color: rgba(212,168,67,.65); background: rgba(212,168,67,.07); }
 .barber-extra-option input { width: 18px; height: 18px; accent-color: var(--oro); flex: 0 0 auto; }
 .barber-extra-option-copy { display: grid; gap: 3px; flex: 1; min-width: 0; }
@@ -1018,8 +1030,14 @@
 .barber-extra-totals strong { color: var(--blanco); font: 18px 'Bebas Neue', sans-serif; }
 .barber-extra-totals .barber-extra-grand-total { margin-top: 4px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.08); color: var(--blanco); font-weight: 600; }
 .barber-extra-totals .barber-extra-grand-total strong { color: var(--oro); font-size: 22px; }
-.barber-extra-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+.barber-extra-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 20px; }
+.barber-extra-actions .btn-action { min-height: 46px; border-radius: 8px; transition: transform .18s ease, box-shadow .18s ease, background-color .18s ease, border-color .18s ease; }
+.barber-extra-actions .barber-modal-back { color: #d0d8e0; background: #26313c; border-color: #465362; }
+.barber-extra-actions .barber-modal-back:hover { background: #303d4a; border-color: #627487; }
+.barber-extra-modal .barber-extra-totals { padding: 14px; border: 1px solid rgba(255,255,255,.1); border-radius: 8px; background: rgba(255,255,255,.035); }
+.barber-extra-modal .barber-extra-totals .barber-extra-grand-total { padding-top: 12px; }
 .barber-extra-actions button:disabled, .barber-extra-close:disabled { opacity: .55; cursor: wait; }
+.barber-extra-close { border-radius: 50%; width: 34px; height: 34px; display: grid; place-items: center; transition: color .18s ease, background-color .18s ease; }
 .agenda-alert button { padding: 6px 10px; border: 1px solid rgba(255,255,255,0.2); background: transparent; color: var(--blanco); font: inherit; cursor: pointer; }
 .agenda-alert button:hover, .agenda-alert button:focus-visible { border-color: var(--oro); color: var(--oro); }
 
@@ -1044,6 +1062,23 @@
   .agenda-entry-tag { width: 100%; padding-left: 18px; }
   .barber-extra-modal { padding: 24px 18px; }
   .barber-extra-modal h2 { font-size: 23px; }
-  .barber-extra-actions { flex-direction: column-reverse; }
+  .barber-extra-actions { grid-template-columns: 1fr; }
   .barber-extra-actions button { width: 100%; }
+}
+
+@media (hover: hover) {
+  .agenda-entry-actions .btn-action:hover,
+  .barber-extra-actions .btn-action:not(:disabled):hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(13, 32, 50, .2); }
+  .barber-extra-option:hover { transform: translateY(-1px); border-color: #5a8db6; box-shadow: 0 5px 14px rgba(13, 32, 50, .12); }
+  .barber-extra-close:hover { background: rgba(255,255,255,.08); }
+  .rp-layout.staff-theme .rp-btn-mini:not(:disabled):hover,
+  .rp-layout.staff-theme .rp-btn-cobrar:hover,
+  .rp-layout.staff-theme .rp-producto-card:not(:disabled):hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(13, 32, 50, .16); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .barber-extra-modal,
+  .barber-extra-option,
+  .barber-extra-actions .btn-action,
+  .agenda-entry-actions .btn-action { animation: none; transition: none; }
 }

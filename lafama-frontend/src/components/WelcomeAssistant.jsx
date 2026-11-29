@@ -28,7 +28,7 @@ export default function WelcomeAssistant({ onReserve, onServices }) {
         </div>
         <p>¡Hola! Bienvenido a La Fama Barber. ¿Qué te gustaría hacer?</p>
         {showHelp ? <div className="welcome-assistant-help">
-          Puedes elegir el servicio, seleccionar tu barbero y consultar los horarios disponibles. También puedes reservar sin crear una cuenta.
+          Elige el servicio, selecciona tu barbero y consulta los horarios disponibles. Para reservar, inicia sesión o crea una cuenta; así podrás consultar el historial de tus visitas.
           <button type="button" className="welcome-assistant-text-button" onClick={() => setShowHelp(false)}>Volver a las opciones</button>
         </div> : <div className="welcome-assistant-actions">
           <button type="button" className="welcome-assistant-primary" onClick={reserve}>Reservar una cita</button>

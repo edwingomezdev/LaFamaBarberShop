@@ -1,0 +1,232 @@
+/* Tema claro para los paneles móviles del equipo; la web pública conserva su tema original. */
+.staff-theme {
+  --rojo: #1769aa;
+  --rojo-vivo: #2584ca;
+  --negro: #f1f4f8;
+  --negro2: #ffffff;
+  --negro3: #e8eef5;
+  --blanco: #17212b;
+  --gris: #647386;
+  --gris2: #d5dee8;
+  --oro: #b77b10;
+  --azul: #1769aa;
+  background: #f1f4f8 !important;
+  color: #17212b !important;
+}
+
+.staff-theme .topbar,
+.rp-layout.staff-theme .rp-topbar {
+  color: #fff;
+  background: #101923;
+  border-bottom: 3px solid #1769aa;
+}
+.staff-theme .topbar-brand,
+.staff-theme .topbar-barbero-name,
+.staff-theme .topbar-clock,
+.staff-theme .rp-brand,
+.staff-theme .rp-usuario-nombre { color: #fff; }
+.staff-theme .topbar-brand span,
+.staff-theme .rp-brand span { color: #59aaf0; }
+.staff-theme .topbar-barbero-esp,
+.staff-theme .topbar-date { color: #b8c8d8; }
+.staff-theme .topbar-divider { background: rgba(255,255,255,.22); }
+.staff-theme .btn-logout,
+.rp-layout.staff-theme .rp-logout { border-color: rgba(255,255,255,.3); color: #fff; }
+.staff-theme .btn-logout:hover,
+.rp-layout.staff-theme .rp-logout:hover { border-color: #59aaf0; color: #8dc8fa; }
+
+.staff-theme .tabs-nav,
+.rp-layout.staff-theme .rp-stats,
+.rp-layout.staff-theme .rp-tabs { background: #fff; border-color: #dce4ed; }
+.staff-theme .stats-bar {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px 28px;
+  background: #18232e;
+  border-bottom: 1px solid #344252;
+}
+.staff-theme .tab-btn,
+.rp-layout.staff-theme .rp-tab {
+  color: #334155;
+  background: #f7f9fc;
+  border-color: #d5dee8;
+}
+.staff-theme .tab-btn.active,
+.rp-layout.staff-theme .rp-tab.active { color: #145d99; border-color: #1769aa; background: #e7f2fc; }
+.staff-theme .stat-item,
+.rp-layout.staff-theme .rp-stat {
+  min-width: 0;
+  margin: 0;
+  padding: 12px 14px;
+  background: #202a35;
+  border: 1px solid #344252;
+  border-radius: 8px;
+  color: #f4f7fa;
+}
+.staff-theme .stat-lbl,
+.rp-layout.staff-theme .rp-stat-label { color: #b5c0cc; }
+.staff-theme .content-title,
+.staff-theme .agenda-entry-time { color: #17212b; }
+.staff-theme .content { background: #f1f4f8; color: #17212b; }
+.staff-theme .content-header { border-color: #dce4ed; }
+.staff-theme .refresh-info,
+.staff-theme .agenda-filters label,
+.staff-theme .agenda-entry-details > span,
+.staff-theme .agenda-entry-card > div > span { color: #647386; }
+
+.staff-theme .agenda-filters input,
+.staff-theme .agenda-filters select,
+.staff-theme .barber-no-show-textarea,
+.rp-layout.staff-theme .rp-agenda-toolbar input[type="date"],
+.rp-layout.staff-theme .rp-modal select,
+.rp-layout.staff-theme .rp-modal input,
+.rp-layout.staff-theme .rp-extra-row input,
+.rp-layout.staff-theme .rp-login-input {
+  color: #17212b;
+  background: #fff;
+  border-color: #cbd5e1;
+}
+.staff-theme .agenda-summary,
+.staff-theme .agenda-entry-card,
+.staff-theme .cita-card,
+.staff-theme .citas-tabla-wrap,
+.rp-layout.staff-theme .rp-barbero-block,
+.rp-layout.staff-theme .rp-card,
+.rp-layout.staff-theme .rp-producto-card,
+.rp-layout.staff-theme .rp-carrito,
+.rp-layout.staff-theme .rp-caja-total,
+.rp-layout.staff-theme .rp-modal {
+  color: #17212b;
+  background: #fff;
+  border-color: #dce4ed;
+  box-shadow: 0 4px 18px rgba(24, 48, 74, .06);
+}
+.staff-theme .agenda-summary,
+.staff-theme .agenda-entry-card,
+.rp-layout.staff-theme .rp-barbero-block,
+.rp-layout.staff-theme .rp-card,
+.rp-layout.staff-theme .rp-producto-card,
+.rp-layout.staff-theme .rp-carrito,
+.rp-layout.staff-theme .rp-caja-total,
+.rp-layout.staff-theme .rp-modal { border-radius: 8px; }
+.staff-theme .agenda-entry-free .agenda-entry-card { background: #edf8f1; }
+.staff-theme .agenda-entry-status-pendiente .agenda-entry-card { border-left-color: #b7791f; }
+.staff-theme .agenda-entry-status-pendiente .agenda-entry-dot { background: #b7791f; }
+.staff-theme .agenda-entry-status-confirmada .agenda-entry-card { border-left-color: #159447; }
+.staff-theme .agenda-entry-status-confirmada .agenda-entry-dot { background: #159447; }
+.staff-theme .agenda-entry-status-completada .agenda-entry-card { border-left-color: #1769aa; }
+.staff-theme .agenda-entry-status-completada .agenda-entry-dot { background: #1769aa; }
+.staff-theme .agenda-entry-status-no_asistio .agenda-entry-card { border-left-color: #c0392b; background: #fff4f3; }
+.staff-theme .agenda-entry-status-no_asistio .agenda-entry-dot { background: #c0392b; }
+.staff-theme .agenda-entry-details strong,
+.staff-theme .agenda-entry-card > div > strong,
+.staff-theme .cita-cliente,
+.staff-theme .cita-hora,
+.staff-theme .rp-barbero-nombre,
+.staff-theme .rp-card-head,
+.staff-theme .rp-td-hora,
+.staff-theme .rp-caja-row { color: #17212b; }
+.staff-theme .citas-tabla thead th,
+.rp-layout.staff-theme .rp-tabla th { color: #145d99; background: #e8f1fa; border-color: #cbdceb; }
+.staff-theme .citas-tabla tbody td,
+.rp-layout.staff-theme .rp-tabla td { color: #273444; border-color: #e2e8f0; }
+.staff-theme .citas-tabla tbody tr:hover { background: #f6faff; }
+.rp-layout.staff-theme .rp-td-sub,
+.rp-layout.staff-theme .rp-td-servicios,
+.rp-layout.staff-theme .rp-barbero-especialidad,
+.rp-layout.staff-theme .rp-barbero-count,
+.rp-layout.staff-theme .rp-producto-stock,
+.rp-layout.staff-theme .rp-agenda-toolbar { color: #647386; }
+.rp-layout.staff-theme .rp-barbero-header { background: #e8f1fa; border-color: #d6e2ef; }
+.rp-layout.staff-theme .rp-btn-cobrar,
+.rp-layout.staff-theme .rp-btn-mini,
+.staff-theme .btn-login,
+.staff-theme .btn-action { background-color: #1769aa; border-color: #1769aa; color: #fff; }
+.rp-layout.staff-theme .rp-btn-cobrar:hover,
+.staff-theme .btn-login:hover,
+.staff-theme .btn-action:hover { background-color: #125487; }
+.rp-layout.staff-theme .rp-btn-cobrar,
+.rp-layout.staff-theme .rp-btn-secundario,
+.rp-layout.staff-theme .rp-btn-mini {
+  border-radius: 7px;
+  transition: transform .18s ease, box-shadow .18s ease, background-color .18s ease, border-color .18s ease, color .18s ease;
+}
+.rp-layout.staff-theme .rp-btn-mini {
+  width: 106px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.rp-layout.staff-theme .rp-btn-secundario { background: #26313c; border-color: #465362; color: #e8edf3; }
+.rp-layout.staff-theme .rp-btn-secundario:hover { background: #303d4a; border-color: #627487; color: #fff; }
+.rp-layout.staff-theme .rp-modal-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rp-layout.staff-theme .rp-modal-actions > button { width: 100%; min-height: 44px; }
+.rp-layout.staff-theme .rp-modal { animation: barber-modal-enter .22s ease-out both; }
+.rp-layout.staff-theme .rp-producto-card { transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+.staff-theme .btn-action.btn-no-asistio {
+  background: #a92d2d;
+  border-color: #a92d2d;
+  color: #fff;
+}
+.staff-theme .btn-action.btn-no-asistio:hover { background: #862020; border-color: #862020; }
+.staff-theme .barber-extra-actions .btn-action.barber-modal-back { color: #d0d8e0; background: #26313c; border-color: #465362; }
+.staff-theme .barber-extra-actions .btn-action.barber-modal-back:hover { background: #303d4a; border-color: #627487; }
+.rp-layout.staff-theme .rp-btn-secundario,
+.staff-theme .rm-btn-back { color: #334155; border-color: #cbd5e1; }
+.rp-layout.staff-theme .rp-login-box,
+.staff-theme .login-box { color: #17212b; background: #fff; border-color: #cbdceb; box-shadow: 0 16px 44px rgba(20, 50, 80, .12); }
+.rp-layout.staff-theme .rp-login-logo,
+.staff-theme .brand,
+.rp-layout.staff-theme .rp-login-title,
+.staff-theme .login-title { color: #17212b; }
+.rp-layout.staff-theme .rp-login-sub,
+.staff-theme .login-sub { color: #647386; }
+.rp-layout.staff-theme .rp-field-label,
+.staff-theme .field-label { color: #1769aa; }
+.rp-layout.staff-theme .rp-login-back,
+.staff-theme .login-wrap .login-box > button:not(.btn-login) { color: #647386; }
+.staff-theme .barber-extra-modal,
+.staff-theme .zoom-info { color: #e8edf3; background: #161d25; border-color: #344252; }
+.barber-extra-modal .barber-extra-close { color: #aab6c3; }
+.barber-extra-modal .barber-extra-eyebrow,
+.barber-extra-modal .barber-extra-price,
+.barber-extra-modal .barber-extra-total strong,
+.barber-extra-modal .barber-extra-grand-total strong { color: #59aaf0; }
+.barber-extra-modal h2,
+.barber-extra-modal .barber-extra-option-copy strong,
+.barber-extra-modal .barber-extra-totals strong { color: #f4f7fa; }
+.barber-extra-modal .barber-extra-help,
+.barber-extra-modal .barber-extra-total,
+.barber-extra-modal .barber-extra-totals > div { color: #b5c0cc; }
+.barber-extra-modal .barber-extra-option,
+.barber-extra-modal .barber-extra-empty { color: #e8edf3; background: #202a35; border-color: #344252; }
+.barber-extra-modal .barber-extra-option.selected { background: #18334a; border-color: #2584ca; }
+.barber-extra-modal .barber-extra-option:hover { border-color: #59aaf0; }
+.barber-extra-modal .barber-extra-option input { accent-color: #2584ca; }
+.barber-extra-modal .barber-extra-total,
+.barber-extra-modal .barber-extra-totals { border-color: #344252; }
+.barber-extra-modal.barber-no-show-modal { border-color: rgba(220, 70, 70, .6); }
+.staff-theme .agenda-summary { color: #e8edf3; background: #202a35; border-color: #344252; }
+.staff-theme .agenda-summary span { color: #c4ced8; }
+.rp-layout.staff-theme .rp-barbero-header { background: #202a35; border-color: #344252; color: #f4f7fa; }
+.rp-layout.staff-theme .rp-barbero-header *,
+.rp-layout.staff-theme .rp-card-head { color: #e8edf3; }
+
+@media (max-width: 768px) {
+  .staff-theme .topbar { background: #101923; }
+  .staff-theme .stats-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px 12px; }
+  .staff-theme .content { padding: 20px 14px; }
+  .rp-layout.staff-theme .rp-content { background: #f1f4f8; }
+  .rp-layout.staff-theme .rp-modal-overlay { background: rgba(12, 24, 38, .64); }
+}
+
+@media (max-width: 420px) {
+  .staff-theme .stat-item { padding: 10px; }
+  .staff-theme .stat-lbl { font-size: 9px; letter-spacing: .8px; }
+}
+
+@media (max-width: 480px) {
+  .rp-layout.staff-theme .rp-modal-actions { grid-template-columns: 1fr; }
+}

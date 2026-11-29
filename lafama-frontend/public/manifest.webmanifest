@@ -1,0 +1,34 @@
+{
+  "id": "/app",
+  "name": "La Fama Barber · Equipo",
+  "short_name": "La Fama",
+  "description": "Agenda de turnos para barberos y recepción de La Fama Barber All-Star.",
+  "start_url": "/app",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#080808",
+  "theme_color": "#080808",
+  "icons": [
+    {
+      "src": "/BarberFL.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Agenda de barberos",
+      "short_name": "Barberos",
+      "url": "/barbero",
+      "icons": [{ "src": "/BarberFL.png", "sizes": "512x512", "type": "image/png" }]
+    },
+    {
+      "name": "Agenda de recepción",
+      "short_name": "Recepción",
+      "url": "/recepcion",
+      "icons": [{ "src": "/BarberFL.png", "sizes": "512x512", "type": "image/png" }]
+    }
+  ]
+}

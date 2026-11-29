@@ -99,7 +99,8 @@ router.get('/google/callback',
 // GET /api/usuarios — solo admin
 router.get('/usuarios', verificarToken, soloAdmin, async (req, res) => {
   try {
-    const usuarios = await prisma.usuario.findMany({
+    const [usuarios, citasPorCliente, visitasCompletadas] = await Promise.all([
+      prisma.usuario.findMany({
       where: { rol: 'CLIENTE' },
       select: {
         id: true,
@@ -114,8 +115,26 @@ router.get('/usuarios', verificarToken, soloAdmin, async (req, res) => {
         }
       },
       orderBy: { createdAt: 'desc' }
-    })
-    res.json(usuarios)
+      }),
+      prisma.cita.groupBy({ by: ['usuarioId'], _count: { _all: true } }),
+      prisma.cita.groupBy({
+        by: ['usuarioId'],
+        where: { estado: 'COMPLETADA' },
+        _count: { _all: true },
+        _max: { fecha: true },
+      }),
+    ])
+    const totalPorUsuario = new Map(citasPorCliente.map((grupo) => [grupo.usuarioId, grupo._count._all]))
+    const visitasPorUsuario = new Map(visitasCompletadas.map((grupo) => [grupo.usuarioId, grupo]))
+    res.json(usuarios.map((usuario) => {
+      const visitas = visitasPorUsuario.get(usuario.id)
+      return {
+        ...usuario,
+        citasRegistradas: totalPorUsuario.get(usuario.id) || 0,
+        visitasCompletadas: visitas?._count._all || 0,
+        ultimaVisita: visitas?._max.fecha || null,
+      }
+    }))
   } catch (e) {
     console.error(e)
     res.status(500).json({ error: 'Error interno' })

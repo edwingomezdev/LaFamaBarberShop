@@ -12,6 +12,7 @@ import './styles/global.css';
 import './styles/App.css'
 import './styles/LaFamaBarber.css';
 import './styles/Barberview.css';
+import './styles/StaffPanelsTheme.css';
 
 
 
@@ -26,6 +27,13 @@ const BarberView = lazy(() => import('./BarberView.jsx'));
 const PublicProducts = lazy(() => import('./PublicProducts.jsx'));
 const PublicMembresias = lazy(() => import('./PublicMembresias.jsx'));
 const LegalPages = lazy(() => import('./LegalPages.jsx'));
+const StaffAppHome = lazy(() => import('./StaffAppHome.jsx'));
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
 
 // ── Render ────────────────────────────────────────────────────────────────────
 createRoot(document.getElementById('root')).render(
@@ -35,6 +43,7 @@ createRoot(document.getElementById('root')).render(
       <Suspense fallback={<main style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#d4a843', background: '#080808' }}>Cargando…</main>}>
         <Routes>
           <Route path="/" element={<LaFamaBarber />} />
+          <Route path="/app" element={<StaffAppHome />} />
           <Route path="/admin" element={<AdminPanel />} />
           <Route path="/recepcion" element={<RecepcionPanel />} />
           <Route path="/productos" element={<PublicProducts />} />

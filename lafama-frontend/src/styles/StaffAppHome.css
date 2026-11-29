@@ -1,0 +1,61 @@
+.staff-app-page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  background: radial-gradient(ellipse at top, rgba(23, 105, 170, .14), transparent 48%), #edf2f7;
+  color: #17212b;
+  font-family: Barlow, sans-serif;
+}
+
+.staff-app-card {
+  width: min(100%, 440px);
+  padding: 34px 28px 28px;
+  border: 1px solid #d5e0eb;
+  border-radius: 16px;
+  background: #fff;
+  text-align: center;
+  box-shadow: 0 22px 70px rgba(0, 0, 0, .48);
+}
+
+.staff-app-logo { width: 84px; height: 84px; object-fit: cover; border-radius: 50%; }
+.staff-app-kicker { margin: 18px 0 8px; color: #1769aa; font: 11px Oswald, sans-serif; letter-spacing: 3px; }
+.staff-app-card h1 { margin: 0; font: 36px 'Bebas Neue', sans-serif; letter-spacing: 1px; }
+.staff-app-copy { max-width: 320px; margin: 10px auto 24px; color: #999; font-size: 14px; line-height: 1.55; }
+.staff-app-links { display: grid; gap: 10px; }
+.staff-app-link, .staff-app-install, .staff-install-ok {
+  min-height: 48px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 16px;
+  border: 1px solid #d5dee8;
+  border-radius: 8px;
+  background: #f7f9fc;
+  color: #17212b;
+  text-align: left;
+  text-decoration: none;
+  font: 500 13px Oswald, sans-serif;
+  letter-spacing: 1px;
+  cursor: pointer;
+}
+.staff-app-link:hover, .staff-app-link:focus-visible { border-color: #1769aa; color: #145d99; }
+.staff-app-link-primary { border-color: #1769aa; background: #1769aa; color: #fff; }
+.staff-app-link-primary:hover, .staff-app-link-primary:focus-visible { color: #fff; background: #125487; border-color: #125487; }
+.staff-app-install { width: 100%; justify-content: center; margin-top: 16px; border-color: #1769aa; color: #145d99; }
+.staff-app-install:hover, .staff-app-install:focus-visible { background: #e7f2fc; }
+.staff-app-home { display: inline-block; margin-top: 20px; color: #647386; font-size: 12px; text-decoration: underline; }
+
+.staff-install-backdrop { position: fixed; inset: 0; z-index: 12000; display: grid; place-items: center; padding: 18px; background: rgba(0, 0, 0, .82); }
+.staff-install-dialog { position: relative; width: min(100%, 390px); padding: 28px 24px 22px; border: 1px solid #c9d9e9; border-radius: 12px; background: #fff; color: #17212b; box-shadow: 0 22px 70px #0005; }
+.staff-install-dialog h2 { padding-right: 24px; font: 25px 'Bebas Neue', sans-serif; letter-spacing: .7px; }
+.staff-install-dialog ol { display: grid; gap: 12px; margin: 18px 0; padding-left: 22px; color: #334155; font-size: 14px; line-height: 1.5; }
+.staff-install-dialog p { margin: 0 0 18px; color: #647386; font-size: 12px; line-height: 1.5; }
+.staff-install-close { position: absolute; top: 8px; right: 10px; border: 0; background: transparent; color: #647386; font-size: 24px; cursor: pointer; }
+.staff-install-ok { width: 100%; justify-content: center; border-color: #1769aa; background: #1769aa; color: #fff; border-radius: 8px; }
+
+@media (max-width: 380px) {
+  .staff-app-card { padding: 28px 20px 22px; }
+  .staff-app-card h1 { font-size: 32px; }
+}

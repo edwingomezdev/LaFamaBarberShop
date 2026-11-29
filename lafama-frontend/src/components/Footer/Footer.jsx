@@ -11,7 +11,7 @@ export default function Footer() {
       <div className="footer-text">© {currentYear} La Fama Barber · All Stars · Medellín, Colombia</div>
       <div className="footer-text" style={{ color: "var(--rojo)" }}>✦ All Stars</div>
       <button
-        onClick={() => navigate("/barbero")}
+        onClick={() => navigate("/app")}
         style={{
           fontSize: 11, letterSpacing: 3, textTransform: "uppercase",
           color: "var(--gris)", background: "none", border: "none",
@@ -19,7 +19,7 @@ export default function Footer() {
           cursor: "pointer", fontFamily: "'Oswald', sans-serif"
         }}
       >
-        ✂ Acceso Barberos
+        ✂ App del Equipo
       </button>
       <div className="footer-legal-links">
         <a href="/terminos">Términos</a>

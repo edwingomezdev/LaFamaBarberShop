@@ -4,6 +4,7 @@ const availabilityEngine = require('../automation/availability/availability.engi
 const ventasService = require('./ventas.service')
 const bcrypt = require('bcryptjs')
 const crypto = require('crypto')
+const { maskPhoneForBarber } = require('../utils/phoneMask')
 
 const CITA_INCLUDE = {
   barbero: true,
@@ -24,6 +25,16 @@ const CITA_INCLUDE = {
 const CITA_INCLUDE_CON_VENTA = {
   ...CITA_INCLUDE,
   venta: { select: { total: true, itemsExtra: true } },
+}
+const CITA_INCLUDE_BARBERO = {
+  barbero: { select: { id: true, nombre: true } },
+  usuario: { select: { nombre: true, telefono: true } },
+  servicios: { include: { servicio: true } },
+}
+const protegerDatosClienteBarbero = (cita) => {
+  if (!cita?.usuario) return cita
+  const { telefono, ...usuario } = cita.usuario
+  return { ...cita, usuario: { ...usuario, telefonoParcial: maskPhoneForBarber(telefono) } }
 }
 
 /**
@@ -685,7 +696,7 @@ const completarComoBarbero = async (id, barberoId, servicioAdicionalIds = []) =>
       where: { id: cita.id },
       data: { estado: 'COMPLETADA', calendarSyncStatus: 'PENDIENTE', calendarSyncIntentos: 0, calendarSyncError: null },
     })
-    return tx.cita.findUnique({ where: { id: cita.id }, include: CITA_INCLUDE })
+    return protegerDatosClienteBarbero(await tx.cita.findUnique({ where: { id: cita.id }, include: CITA_INCLUDE_BARBERO }))
   })
 }
 
@@ -708,11 +719,12 @@ const registrarInasistencia = async (id, barberoId, comentario) => {
     const venta = await tx.venta.findUnique({ where: { citaId }, select: { id: true } })
     if (venta) throw createError(409, 'Esta cita ya tiene un registro de caja y no se puede marcar como inasistencia')
 
-    return tx.cita.update({
+    const citaActualizada = await tx.cita.update({
       where: { id: citaId },
       data: { estado: 'NO_ASISTIO', notaNoAsistencia: comentario.trim(), calendarSyncStatus: 'PENDIENTE', calendarSyncIntentos: 0, calendarSyncError: null },
-      include: CITA_INCLUDE,
+      include: CITA_INCLUDE_BARBERO,
     })
+    return protegerDatosClienteBarbero(citaActualizada)
   })
 }
 
@@ -845,7 +857,7 @@ const obtenerAgendaBarbero = async ({ barberoId, fecha, servicioId }) => {
     prisma.diaDescanso.findFirst({ where: { barberoId: idBarbero, fecha: { gte: inicio, lt: fin } } }),
     prisma.cita.findMany({
       where: { barberoId: idBarbero, fecha: { gte: inicio, lt: fin }, estado: { in: ['PENDIENTE', 'CONFIRMADA', 'COMPLETADA', 'NO_ASISTIO'] } },
-      include: CITA_INCLUDE,
+      include: CITA_INCLUDE_BARBERO,
       orderBy: { hora: 'asc' },
     }),
   ])
@@ -855,7 +867,7 @@ const obtenerAgendaBarbero = async ({ barberoId, fecha, servicioId }) => {
     select: { citaId: true, total: true, itemsExtra: true },
   }) : []
   const ventasPorCita = new Map(ventasDelDia.map((venta) => [venta.citaId, venta]))
-  const citasConVenta = citas.map((cita) => ({ ...cita, venta: ventasPorCita.get(cita.id) || null }))
+  const citasConVenta = citas.map((cita) => protegerDatosClienteBarbero({ ...cita, venta: ventasPorCita.get(cita.id) || null }))
 
   if (!barbero || !barbero.activo) throw createError(404, 'Barbero no disponible')
   const horario = horarioPropio && !horarioPropio.usaHorarioGeneral ? horarioPropio : horarioGeneral

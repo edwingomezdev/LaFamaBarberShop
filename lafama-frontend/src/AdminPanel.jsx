@@ -2533,6 +2533,34 @@ function ProductosPanel() {
   );
 }
 
+// ── CLIENTES Y FRECUENCIA ──
+function ClientesPanel({ usuarios = [] }) {
+  const [busqueda, setBusqueda] = useState("");
+  const clientes = [...usuarios]
+    .filter((u) => `${u.nombre} ${u.email} ${u.telefono || ""}`.toLowerCase().includes(busqueda.trim().toLowerCase()))
+    .sort((a, b) => (b.visitasCompletadas || 0) - (a.visitasCompletadas || 0) || (b.citasRegistradas || 0) - (a.citasRegistradas || 0));
+
+  return <div>
+    <div className="section-header">
+      <div><div className="section-title">Clientes</div><div className="section-subtitle">Historial y frecuencia de visitas completadas</div></div>
+      <span className="badge badge-active">{usuarios.length} registrados</span>
+    </div>
+    <input className="input" style={{ width: "min(100%, 420px)", marginBottom: 16 }} value={busqueda} onChange={e => setBusqueda(e.target.value)} placeholder="Buscar por nombre, correo o teléfono" aria-label="Buscar clientes" />
+    <div className="table-wrap"><table>
+      <thead><tr><th>Cliente</th><th>Contacto</th><th>Visitas completadas</th><th>Citas registradas</th><th>Última visita</th></tr></thead>
+      <tbody>{clientes.map(cliente => <tr key={cliente.id}>
+        <td><strong>{cliente.nombre}</strong><div style={{ color: "var(--gris)", fontSize: 11 }}>Cliente desde {new Date(cliente.createdAt).toLocaleDateString("es-CO")}</div></td>
+        <td>{cliente.email}{cliente.telefono && <div style={{ color: "var(--gris)", fontSize: 11 }}>{cliente.telefono}</div>}</td>
+        <td><strong style={{ color: "var(--azul)" }}>{cliente.visitasCompletadas || 0}</strong></td>
+        <td>{cliente.citasRegistradas || 0}</td>
+        <td>{cliente.ultimaVisita ? new Date(cliente.ultimaVisita).toLocaleDateString("es-CO", { timeZone: "UTC" }) : "Sin visitas"}</td>
+      </tr>)}
+      {!clientes.length && <tr><td colSpan="5" className="empty">{busqueda ? "No hay clientes que coincidan con la búsqueda." : "Aún no hay clientes registrados."}</td></tr>}</tbody>
+    </table></div>
+    <p style={{ color: "var(--gris)", fontSize: 12, marginTop: 12 }}>La lista está ordenada por visitas completadas para identificar a los clientes más frecuentes.</p>
+  </div>;
+}
+
 // ── MEMBRESÍAS ──
 function MembresiasPanel({ usuarios }) {
   const [membresias, setMembresias] = useState([]);
@@ -3195,6 +3223,7 @@ export default function AdminPanel({ panel = "admin" }) {
     { id: "barberos", icon: "💈", label: "Barberos" },
     { id: "productos", icon: "🛍", label: "Productos" },
     { id: "personal", icon: "👥", label: "Personal" },
+    { id: "clientes", icon: "♙", label: "Clientes" },
     { id: "membresias", icon: "⭐", label: "Membresías" },
     { id: "galeria", icon: "🖼", label: "Galería" },
     { id: "ritual", icon: "🎬", label: "Ritual" },
@@ -3212,6 +3241,7 @@ export default function AdminPanel({ panel = "admin" }) {
     barberos: "Barberos",
     productos: "Productos",
     personal: "Personal",
+    clientes: "Clientes frecuentes",
     membresias: "Membresías",
     galeria: "Galería & Imágenes",
     ritual: "Ritual · Fotos y videos",
@@ -3288,6 +3318,7 @@ export default function AdminPanel({ panel = "admin" }) {
                 {page === "barberos" && <BarberosPanel barberos={barberos} onRefresh={loadData} />}
                 {page === "productos" && <ProductosPanel onRefresh={loadData} />}
                 {page === "personal" && <PersonalPanel />}
+                {page === "clientes" && <ClientesPanel usuarios={usuarios} />}
                 {page === "membresias" && <MembresiasPanel usuarios={usuarios} onRefresh={loadData} />}
                 {page === "galeria" && <GaleriaPanel servicios={servicios} onRefresh={loadData} />}
                 {page === "ritual" && <RitualPanel />}

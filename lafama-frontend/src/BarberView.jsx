@@ -188,7 +188,7 @@ function LoginScreen({ onLogin }) {
   };
 
   return (
-    <div className="login-wrap">
+    <div className="login-wrap staff-theme">
       <div className="login-box">
         <div className="brand">LA <span>FAMA</span> BARBER</div>
         <div className="brand-tag">Pantalla de Barbero</div>
@@ -553,7 +553,7 @@ if (!barbero) {
      
 
       {/* TOPBAR */}
-      <div className="screen">
+      <div className="screen staff-theme">
         <div className="topbar">
           <div className="topbar-left">
             <div className="topbar-brand">LA <span>FAMA</span></div>
@@ -732,14 +732,14 @@ if (!barbero) {
                       const total = Number(c.venta?.total ?? c.servicios?.reduce((sum, s) => sum + (s.servicio?.precio || 0), 0) ?? 0);
                       const esNueva = nuevasCitas.has(c.id);
                       return (
-                        <div className={`agenda-entry agenda-entry-booked ${esNueva ? "agenda-entry-new" : ""}`} key={`cita-${c.id}`}>
+                        <div className={`agenda-entry agenda-entry-booked agenda-entry-status-${String(c.estado || '').toLowerCase()} ${esNueva ? "agenda-entry-new" : ""}`} key={`cita-${c.id}`}>
                           <div className="agenda-entry-time">{c.hora}</div>
                           <div className="agenda-entry-card">
                             <span className="agenda-entry-dot" />
                             <div className="agenda-entry-details">
                               <strong>{c.usuario?.nombre || "Cliente"}{esNueva && <em> · NUEVA</em>}</strong>
                               <span>{c.servicios?.map(s => s.servicio?.nombre).join(" + ")} · {duracion} min</span>
-                              {c.usuario?.telefono && <span>WhatsApp: {c.usuario.telefono}</span>}
+                              {c.usuario?.telefonoParcial && <span>Celular: {c.usuario.telefonoParcial}</span>}
                               {c.nota && <span className="agenda-note">Nota: {c.nota}</span>}
                             </div>
                             <div className="agenda-entry-actions">
@@ -896,7 +896,7 @@ if (!barbero) {
             })()}
             {errorFinalizar && <div className="agenda-alert" role="alert">{errorFinalizar}</div>}
             <div className="barber-extra-actions">
-              <button type="button" className="btn-action" onClick={() => setCitaParaFinalizar(null)} disabled={finalizandoCita}>Volver</button>
+              <button type="button" className="btn-action barber-modal-back" onClick={() => setCitaParaFinalizar(null)} disabled={finalizandoCita}>Volver</button>
               <button type="button" className="btn-action btn-completar" onClick={finalizarCita} disabled={finalizandoCita || Boolean(errorAdicionales)}>{finalizandoCita ? "Guardando…" : "Finalizar cita"}</button>
             </div>
           </section>
@@ -915,7 +915,7 @@ if (!barbero) {
             <div className="barber-no-show-counter">{comentarioInasistencia.trim().length}/500 · mínimo 5 caracteres</div>
             {errorInasistencia && <div className="agenda-alert" role="alert">{errorInasistencia}</div>}
             <div className="barber-extra-actions">
-              <button type="button" className="btn-action" onClick={() => setCitaParaInasistencia(null)} disabled={guardandoInasistencia}>Volver</button>
+              <button type="button" className="btn-action barber-modal-back" onClick={() => setCitaParaInasistencia(null)} disabled={guardandoInasistencia}>Volver</button>
               <button type="button" className="btn-action btn-no-asistio" onClick={registrarInasistencia} disabled={guardandoInasistencia || comentarioInasistencia.trim().length < 5}>{guardandoInasistencia ? "Guardando…" : "Registrar no asistió"}</button>
             </div>
           </section>

@@ -10,7 +10,7 @@ const PREGUNTAS_ASISTENTE = {
   1: '¿Qué servicio quieres reservar?',
   2: '¿Con qué barbero quieres atenderte?',
   3: '¿Qué día y hora te quedan bien? Te muestro solo espacios disponibles.',
-  4: '¡Listo! Revisa los detalles y déjanos tu nombre y teléfono para confirmar.',
+  4: '¡Listo! Revisa los detalles y déjanos tu nombre y celular para confirmar.',
 };
 
 const AYUDA_PASO = {
@@ -50,6 +50,7 @@ export default function ReservaModal({
   totalPrecio,
   usuario,
   onConfirmar,
+  onRequestLogin,
   onGoogleLogin,
   reservando = false,
   errorReserva = '',
@@ -62,7 +63,7 @@ export default function ReservaModal({
   const telefonoDigitos = telefonoContacto.replace(/\D/g, '');
   const pendientesValidacion = [
     nombreContacto.trim().length < 2 && 'Escribe tu nombre.',
-    (telefonoDigitos.length < 10 || telefonoDigitos.length > 15) && 'Ingresa un teléfono válido (10 a 15 dígitos).',
+    (telefonoDigitos.length < 10 || telefonoDigitos.length > 15) && 'Ingresa un celular válido (10 a 15 dígitos).',
     !aceptaTerminos && 'Acepta los términos y la política de datos.',
   ].filter(Boolean);
 
@@ -98,12 +99,12 @@ export default function ReservaModal({
             </span>
             <p className="rm-chat-kicker">ASISTENTE DE RESERVAS</p>
             <h2>¡Hola! Te ayudo a encontrar tu cita.</h2>
-            <p>Elige el servicio, el barbero y un horario disponible. Puedes reservar sin crear una cuenta.</p>
-            <button type="button" className="rm-btn-next" onClick={() => setStep(1)}>RESERVAR COMO INVITADO</button>
+            <p>Inicia sesión o crea tu cuenta para reservar y consultar el historial de tus visitas.</p>
+            <button type="button" className="rm-btn-next" onClick={onRequestLogin}>INICIAR SESIÓN O CREAR CUENTA</button>
             <button type="button" className="rm-google-option" onClick={onGoogleLogin}>
               <span aria-hidden="true">G</span> Continuar con Google
             </button>
-            <small>Con Google podrás entrar más fácil a tus citas. El teléfono se pide aparte para contactarte.</small>
+            <small>Tu historial queda asociado a tu cuenta. El barbero solo verá tu nombre y los últimos cuatro dígitos de tu teléfono.</small>
           </div>
         ) : <>
         <div className="rm-stepper">
@@ -197,10 +198,10 @@ export default function ReservaModal({
                 <label>Tu nombre
                   <input className="form-input" autoComplete="name" placeholder="Nombre y apellido" value={nombreContacto} maxLength={120} onChange={(event) => cambiarNombre(event.target.value)} />
                 </label>
-                <label>Tu teléfono
+                <label>Tu celular
                   <input className="form-input" type="tel" inputMode="tel" autoComplete="tel" placeholder="+57 300 123 4567" value={telefonoContacto} maxLength={20} onChange={(event) => cambiarTelefono(event.target.value)} />
                 </label>
-                {!usuario && <small>Reservas como invitado: no necesitas crear una cuenta ni dar tu correo.</small>}
+                {usuario && <small>Esta cita se guardará en el historial de tu cuenta.</small>}
               </div>
               <textarea
                 className="form-input"

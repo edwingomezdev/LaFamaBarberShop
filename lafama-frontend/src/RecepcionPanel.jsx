@@ -294,7 +294,7 @@ export default function RecepcionPanel() {
   const totalExtras = extras.reduce((sum, e) => sum + (Number(e.precio) || 0), 0);
 
   return (
-    <div className="rp-layout">
+    <div className="rp-layout staff-theme">
       <style>{estilos}</style>
 
       <header className="rp-topbar">
@@ -568,7 +568,7 @@ function LoginRecepcion({ onLogin }) {
   };
 
   return (
-    <div className="rp-login-page">
+    <div className="rp-login-page staff-theme">
       <style>{estilos}</style>
       <div className="rp-login-bg" />
       <div className="rp-login-box">
