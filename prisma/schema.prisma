@@ -24,6 +24,15 @@ model Usuario {
   ventasCobradas              Venta[]
 }
 
+model ServerSession {
+  sid       String   @id
+  data      Json
+  expiresAt DateTime @map("expires_at") @db.Timestamp(3)
+
+  @@index([expiresAt])
+  @@map("server_session")
+}
+
 model Barbero {
   id                Int                       @id @default(autoincrement())
   nombre            String

@@ -9,6 +9,8 @@ const fs = require('fs')
 const uploadsDir = require('./config/uploads')
 const swaggerUi = require('swagger-ui-express')
 const session = require('express-session')
+const prisma = require('./prisma')
+const PrismaSessionStore = require('./services/prismaSessionStore')
 
 
 // ── 3. Config interna ─────────────────────────────────────────────────────────
@@ -49,6 +51,7 @@ const { verificarMembresiasVencidas } = require('./controllers/membresias.contro
 
 // ─────────────────────────────────────────────────────────────────────────────
 const app = express()
+const prismaSessionStore = new PrismaSessionStore({ prisma })
 
 if (env.NODE_ENV === 'production') app.set('trust proxy', 1)
 app.disable('x-powered-by')
@@ -71,10 +74,16 @@ app.use(express.json({
   },
 }))
 app.use(session({
+  store: prismaSessionStore,
   secret: env.SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
-  cookie: { httpOnly: true, secure: env.NODE_ENV === 'production', sameSite: 'lax' },
+  cookie: {
+    httpOnly: true,
+    secure: env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    maxAge: 15 * 60 * 1000,
+  },
 }))
 app.use(passport.initialize())
 app.use(passport.session())
@@ -218,6 +227,14 @@ const cleanupAuthRateLimits = () => {
 }
 cleanupAuthRateLimits()
 setInterval(cleanupAuthRateLimits, 60 * 60 * 1000)
+
+const cleanupExpiredSessions = () => {
+  prismaSessionStore.pruneExpired().catch((error) => {
+    logger.warn({ errorName: error.name }, 'No se pudieron limpiar las sesiones vencidas')
+  })
+}
+cleanupExpiredSessions()
+setInterval(cleanupExpiredSessions, 60 * 60 * 1000)
 
 // ── Manejo de errores no capturados ──────────────────────────────────────────
 process.on('uncaughtException', (err) => {
