@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { API } from "./services/api";
+import { formatFechaCalendario } from "./utils/fechaCalendario";
 
 const getToken = () => localStorage.getItem("barber_token");
 const fechaHoyBogota = () => new Intl.DateTimeFormat("en-CA", {
@@ -750,7 +751,7 @@ if (!barbero) {
                   <strong>Turnos cancelados</strong>
                   <span>Estos espacios volvieron a quedar disponibles:</span>
                   {citasCanceladas.slice(0, 5).map(c => (
-                    <div key={`cancelada-${c.id}`}>{c.usuario?.nombre || 'Cliente'} · {new Date(c.fecha).toLocaleDateString('es-CO')} · {c.hora}</div>
+                    <div key={`cancelada-${c.id}`}>{c.usuario?.nombre || 'Cliente'} · {formatFechaCalendario(c.fecha)} · {c.hora}</div>
                   ))}
                 </div>
               )}

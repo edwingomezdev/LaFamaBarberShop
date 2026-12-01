@@ -7,6 +7,7 @@ import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
 import ReservaModal from "./components/ReservaModal";
 import { API } from "./services/api";
+import { formatFechaCalendario } from "./utils/fechaCalendario";
 
 const RITUAL_VIDEO_FALLBACKS = [
   new URL('./assets/videos/Barber_cutting_hair_cinematic_202607222004.mp4', import.meta.url).href,
@@ -128,7 +129,7 @@ function getIcon(nombre) {
   return '✂';
 }
 function formatPrecio(p) { return '$' + Number(p).toLocaleString('es-CO'); }
-function formatFecha(d) { return new Date(d).toLocaleDateString('es-CO', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }); }
+function formatFecha(d) { return formatFechaCalendario(d, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }); }
 
 function Cursor() {
   const ref = useRef(null);

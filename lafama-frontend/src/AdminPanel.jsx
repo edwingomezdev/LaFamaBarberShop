@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { API } from "./services/api";
+import { formatFechaCalendario } from "./utils/fechaCalendario";
 
 const getToken = () => localStorage.getItem("admin_token");
 const DIAS_SEMANA = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
@@ -1005,7 +1006,7 @@ function Dashboard({ citas, servicios, barberos }) {
                   <td>{c.usuario?.nombre}</td>
                   <td>{c.barbero?.nombre}</td>
                   <td style={{ color: "var(--gris)" }}>{c.servicios?.map(s => s.servicio?.nombre).join(", ")}</td>
-                  <td style={{ color: "var(--gris)" }}>{new Date(c.fecha).toLocaleDateString("es-CO")} · {c.hora}</td>
+                  <td style={{ color: "var(--gris)" }}>{formatFechaCalendario(c.fecha)} · {c.hora}</td>
                   <td><span className={`badge badge-${c.estado}`}>{c.estado}</span></td>
                 </tr>
               ))}
@@ -1076,7 +1077,7 @@ function CitasPanel({ citas, onRefresh }) {
                   <td>{c.barbero?.nombre}</td>
                   <td style={{ color: "var(--gris)", fontSize: 12 }}>{c.servicios?.map(s => s.servicio?.nombre).join(", ")}</td>
                   <td style={{ color: "var(--gris)", fontSize: 12 }}>
-                    {new Date(c.fecha).toLocaleDateString("es-CO", { day: "numeric", month: "short" })} · {c.hora}
+                    {formatFechaCalendario(c.fecha, { day: "numeric", month: "short" })} · {c.hora}
                   </td>
                   <td style={{ color: c.estado === "NO_ASISTIO" ? "#ff6565" : "var(--rojo)", fontFamily: "'Bebas Neue', sans-serif", fontSize: 16 }}>
                     {c.estado === "NO_ASISTIO" ? "SIN COBRO" : `$${total?.toLocaleString("es-CO")}`}

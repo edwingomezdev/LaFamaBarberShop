@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import Calendario from "../Calendario";
 import { getImageUrl } from "../../services/api";
+import { formatFechaCalendario } from "../../utils/fechaCalendario";
 import "./ReservaModal.css";
 
 const formatPrecio = (p) => '$' + Number(p).toLocaleString('es-CO');
@@ -192,7 +193,7 @@ export default function ReservaModal({
             <div className="rm-resumen">
               <div className="summary-row"><span className="summary-key">Servicios</span><span className="summary-val">{selectedServicios.map((s) => s.nombre).join(", ")}</span></div>
               <div className="summary-row"><span className="summary-key">Barbero</span><span className="summary-val">{selectedBarbero?.nombre}</span></div>
-              <div className="summary-row"><span className="summary-key">Fecha</span><span className="summary-val">{selectedFecha?.toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long" })}</span></div>
+              <div className="summary-row"><span className="summary-key">Fecha</span><span className="summary-val">{formatFechaCalendario(selectedFecha, { weekday: "long", day: "numeric", month: "long" })}</span></div>
               <div className="summary-row"><span className="summary-key">Hora</span><span className="summary-val">{selectedHora}</span></div>
               <div className="rm-contact-fields">
                 <label>Tu nombre
