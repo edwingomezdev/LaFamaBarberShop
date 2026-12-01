@@ -462,7 +462,8 @@ const agendar = async ({
     await availabilityEngine.getAvailableSlots(
       barberoIdNumber,
       fecha,
-      duracionTotal
+      duracionTotal,
+      { stepMinutes: 15 }
     )
 
   if (!slotsDisponibles.includes(hora)) {
@@ -490,7 +491,12 @@ const agendar = async ({
     // pg_advisory_xact_lock devuelve void; conviértelo a text para que
     // Prisma pueda deserializar el resultado sin fallar dentro de la transacción.
     await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))::text', bookingLock)
-    const disponibilidadActual = await availabilityEngine.getAvailableSlots(barberoIdNumber, fecha, duracionTotal)
+    const disponibilidadActual = await availabilityEngine.getAvailableSlots(
+      barberoIdNumber,
+      fecha,
+      duracionTotal,
+      { stepMinutes: 15 }
+    )
     if (!disponibilidadActual.includes(hora)) {
       throw createError(409, 'Ese horario acaba de ocuparse; elige otro espacio disponible')
     }
@@ -783,7 +789,7 @@ const reprogramar = async ({ id, fecha, hora, usuarioId }) => {
     cita.barberoId,
     fecha,
     calcularDuracionTotal(cita.servicios.map((cs) => cs.servicio)),
-    { excludeAppointmentId: cita.id }
+    { excludeAppointmentId: cita.id, stepMinutes: 15 }
   )
   if (!slots.includes(hora)) throw createError(409, 'Ese horario ya no está disponible; elige otro')
   return prisma.$transaction(async (tx) => {
@@ -793,7 +799,7 @@ const reprogramar = async ({ id, fecha, hora, usuarioId }) => {
       cita.barberoId,
       fecha,
       calcularDuracionTotal(cita.servicios.map((item) => item.servicio)),
-      { excludeAppointmentId: cita.id }
+      { excludeAppointmentId: cita.id, stepMinutes: 15 }
     )
     if (!disponibilidadActual.includes(hora)) throw createError(409, 'Ese espacio acaba de ocuparse; elige otro')
     return tx.cita.update({
