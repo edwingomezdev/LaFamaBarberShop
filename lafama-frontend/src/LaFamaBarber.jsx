@@ -1070,26 +1070,43 @@ export default function App() {
                       <div className="cita-grupo-count">{citasGrupo.length}×</div>
                     </div>
                     <div className="cita-grupo-lista">
-                      {citasGrupo.map(c => (
-                        <div key={c.id} className="cita-item">
-                          <span className={`cita-item-estado estado-${c.estado}`}>{c.estado}</span>
-                          <div className="cita-item-info">
-                            <span className="cita-item-detalle">👤 {c.barbero?.nombre}</span>
-                            <span className="cita-item-detalle">📅 {formatFecha(c.fecha)}</span>
-                            <span className="cita-item-detalle">🕐 {c.hora}</span>
-                            {c.nota && <span className="cita-item-detalle">📝 {c.nota}</span>}
+                      {citasGrupo.map(c => {
+                        const activa = ['PENDIENTE', 'CONFIRMADA'].includes(c.estado);
+                        const pasada = activa && fechaHoraCita(c).getTime() <= Date.now();
+                        const estadoVista = c.estado === 'COMPLETADA'
+                          ? 'Finalizada'
+                          : c.estado === 'NO_ASISTIO'
+                            ? 'No asististe'
+                            : pasada
+                              ? 'Pendiente de cierre'
+                              : c.estado === 'CANCELADA'
+                                ? 'Cancelada'
+                                : c.estado === 'PENDIENTE'
+                                  ? 'Pendiente'
+                                  : 'Confirmada';
+                        const claseEstado = pasada ? 'PENDIENTE_CIERRE' : c.estado;
+                        return (
+                          <div key={c.id} className="cita-item">
+                            <span className={`cita-item-estado estado-${claseEstado}`}>{estadoVista}</span>
+                            <div className="cita-item-info">
+                              <span className="cita-item-detalle">👤 {c.barbero?.nombre}</span>
+                              <span className="cita-item-detalle">📅 {formatFecha(c.fecha)}</span>
+                              <span className="cita-item-detalle">🕐 {c.hora}</span>
+                              {c.nota && <span className="cita-item-detalle">📝 {c.nota}</span>}
+                              {pasada && <span className="cita-item-detalle cita-item-cierre-hint">El equipo actualizará si fue atendida o si no asististe.</span>}
+                            </div>
+                            {activa && !pasada && <div className="cita-item-acciones">
+                              <button className="cita-item-cambiar" onClick={() => { setCitaEditando(citaEditando?.id === c.id ? null : c); setFechaReprogramacion(''); setHorasReprogramacion([]); }}>Cambiar hora</button>
+                              <button className="cita-item-cancelar" onClick={() => cancelarCita(c.id)}>Cancelar</button>
+                            </div>}
+                            {citaEditando?.id === c.id && <div className="cita-reprogramar">
+                              <label>Elige otra fecha <input type="date" min={new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date())} value={fechaReprogramacion} onChange={(event) => buscarHorasReprogramacion(c, event.target.value)} /></label>
+                              {cargandoReprogramacion ? <span>Buscando horarios…</span> : fechaReprogramacion && !horasReprogramacion.length ? <span>No hay espacios libres ese día.</span> : null}
+                              {horasReprogramacion.map((hora) => <button key={hora} onClick={() => guardarReprogramacion(c, hora)}>{hora}</button>)}
+                            </div>}
                           </div>
-                          {['PENDIENTE', 'CONFIRMADA'].includes(c.estado) && <div className="cita-item-acciones">
-                            <button className="cita-item-cambiar" onClick={() => { setCitaEditando(citaEditando?.id === c.id ? null : c); setFechaReprogramacion(''); setHorasReprogramacion([]); }}>Cambiar hora</button>
-                            <button className="cita-item-cancelar" onClick={() => cancelarCita(c.id)}>Cancelar</button>
-                          </div>}
-                          {citaEditando?.id === c.id && <div className="cita-reprogramar">
-                            <label>Elige otra fecha <input type="date" min={new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date())} value={fechaReprogramacion} onChange={(event) => buscarHorasReprogramacion(c, event.target.value)} /></label>
-                            {cargandoReprogramacion ? <span>Buscando horarios…</span> : fechaReprogramacion && !horasReprogramacion.length ? <span>No hay espacios libres ese día.</span> : null}
-                            {horasReprogramacion.map((hora) => <button key={hora} onClick={() => guardarReprogramacion(c, hora)}>{hora}</button>)}
-                          </div>}
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 ))}
