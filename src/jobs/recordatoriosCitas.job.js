@@ -20,7 +20,11 @@ module.exports = async function enviarRecordatoriosCitas() {
       usuario: { aceptaRecordatoriosWhatsapp: true, telefono: { not: null } },
       OR: [{ recordatorioIntentadoAt: null }, { recordatorioIntentadoAt: { lte: reintentarDesde } }],
     },
-    include: { usuario: true, barbero: true, servicios: { include: { servicio: true } } },
+    include: {
+      usuario: { select: { nombre: true, telefono: true } },
+      barbero: { select: { nombre: true } },
+      servicios: { include: { servicio: true } },
+    },
     orderBy: [{ fecha: 'asc' }, { hora: 'asc' }], take: 30,
     })
   } catch (error) {

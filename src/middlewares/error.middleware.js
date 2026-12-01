@@ -10,16 +10,21 @@ const logger = require('../config/logger')
  */
 const errorHandler = (err, req, res, next) => {
   const status = err.statusCode || err.status || (err.name === 'MulterError' ? 400 : 500)
-  const message = err.message || 'Error interno del servidor'
+  const esProduccion = process.env.NODE_ENV === 'production'
+  const message = esProduccion && status >= 500
+    ? 'Ocurrió un error interno. Intenta de nuevo más tarde.'
+    : (err.message || 'Error interno del servidor')
 
   logger.error(
-    { err, method: req.method, url: req.url, status },
-    message
+    esProduccion
+      ? { errorName: err.name, method: req.method, url: req.path, status }
+      : { err, method: req.method, url: req.path, status },
+    'Error de solicitud'
   )
 
   res.status(status).json({
     error: message,
-    ...(process.env.NODE_ENV !== 'production' && { stack: err.stack }),
+    ...(!esProduccion && { stack: err.stack }),
   })
 }
 

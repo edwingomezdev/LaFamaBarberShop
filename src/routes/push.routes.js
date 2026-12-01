@@ -24,7 +24,7 @@ router.post('/barbero/subscription', verificarBarberoToken, async (req, res, nex
 
 router.delete('/barbero/subscription', verificarBarberoToken, async (req, res, next) => {
   try {
-    await pushService.removeSubscription(req.body?.endpoint)
+    await pushService.removeSubscription(req.barbero.barberoId, req.body?.endpoint)
     res.json({ enabled: false })
   } catch (error) { next(error) }
 })

@@ -5,9 +5,10 @@ const ventasService = require('./ventas.service')
 const bcrypt = require('bcryptjs')
 const crypto = require('crypto')
 const { maskPhoneForBarber } = require('../utils/phoneMask')
+const BARBERO_PUBLIC_SELECT = require('../utils/barberoPublicSelect')
 
 const CITA_INCLUDE = {
-  barbero: true,
+  barbero: { select: BARBERO_PUBLIC_SELECT },
   usuario: {
     select: {
       id: true,
@@ -406,6 +407,7 @@ const agendar = async ({
     where: {
       id: barberoIdNumber,
     },
+    select: { id: true, activo: true },
   })
 
   if (!barbero) {
@@ -569,7 +571,7 @@ const listarPorUsuario = (usuarioId) =>
       usuarioId,
     },
     include: {
-      barbero: true,
+      barbero: { select: BARBERO_PUBLIC_SELECT },
       servicios: {
         include: {
           servicio: true,
@@ -956,7 +958,7 @@ const agendarWalkIn = async ({ barberoId, servicioIds, clienteNombre, clienteTel
 
   validarServiciosRepetidos(servicioIdsNumber)
 
-  const barbero = await prisma.barbero.findUnique({ where: { id: barberoIdNumber } })
+  const barbero = await prisma.barbero.findUnique({ where: { id: barberoIdNumber }, select: { id: true, activo: true } })
   if (!barbero || !barbero.activo) throw createError(400, 'Barbero no disponible')
 
   const servicios = await obtenerServiciosConComponentes(servicioIdsNumber)

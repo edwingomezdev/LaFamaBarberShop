@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs')
 const prisma = require('../prisma')
 const { createError } = require('../middlewares/error.middleware')
+const BARBERO_PUBLIC_SELECT = require('../utils/barberoPublicSelect')
 
 const PIN_REGEX = /^\d{4}$/
 
@@ -17,7 +18,7 @@ const listar = () =>
   })
 
 const obtener = async (id) => {
-  const barbero = await prisma.barbero.findUnique({ where: { id: Number(id) } })
+  const barbero = await prisma.barbero.findUnique({ where: { id: Number(id) }, select: BARBERO_PUBLIC_SELECT })
   if (!barbero) throw createError(404, 'Barbero no encontrado')
   return barbero
 }
@@ -27,14 +28,14 @@ const crear = async ({ nombre, especialidad, descripcion, foto, pin, orden, acep
   const data = { nombre, especialidad, descripcion, foto, orden }
   if (typeof aceptaNuevasCitas === 'boolean') data.aceptaNuevasCitas = aceptaNuevasCitas
   if (pin) data.pin = await hashPin(pin)
-  return prisma.barbero.create({ data })
+  return prisma.barbero.create({ data, select: BARBERO_PUBLIC_SELECT })
 }
 
 const actualizar = async (id, { nombre, especialidad, descripcion, foto, activo, pin, orden, aceptaNuevasCitas }) => {
   const data = { nombre, especialidad, descripcion, foto, activo, orden }
   if (typeof aceptaNuevasCitas === 'boolean') data.aceptaNuevasCitas = aceptaNuevasCitas
   if (pin) data.pin = await hashPin(pin)
-  return prisma.barbero.update({ where: { id: Number(id) }, data })
+  return prisma.barbero.update({ where: { id: Number(id) }, data, select: BARBERO_PUBLIC_SELECT })
 }
 
 const eliminar = (id) =>

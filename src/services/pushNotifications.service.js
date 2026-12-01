@@ -32,9 +32,9 @@ const saveSubscription = async (barberoId, subscription) => {
   })
 }
 
-const removeSubscription = async (endpoint) => {
+const removeSubscription = async (barberoId, endpoint) => {
   if (!endpoint) return
-  await prisma.barberoPushSubscription.deleteMany({ where: { endpoint: String(endpoint) } })
+  await prisma.barberoPushSubscription.deleteMany({ where: { barberoId, endpoint: String(endpoint) } })
 }
 
 const notifyNewAppointment = async (cita) => {
@@ -47,7 +47,7 @@ const notifyNewAppointment = async (cita) => {
   const servicios = (cita.servicios || []).map(({ servicio }) => servicio?.nombre).filter(Boolean).join(', ')
   const payload = JSON.stringify({
     title: 'Nueva cita · La Fama Barber',
-    body: `${cita.usuario?.nombre || 'Cliente'} · ${servicios || 'Servicio'} · ${fecha} a las ${cita.hora}`,
+    body: `${servicios || 'Servicio'} · ${fecha} a las ${cita.hora}`,
     url: '/barbero',
     tag: `cita-${cita.id}`,
   })

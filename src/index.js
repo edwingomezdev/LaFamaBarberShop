@@ -39,6 +39,7 @@ const pushRoutes = require('./routes/push.routes')
 const googleCalendar = require('./services/googleCalendar.service')
 const enviarRecordatoriosCitas = require('./jobs/recordatoriosCitas.job')
 const autoConfirmarCitasPendientes = require('./jobs/autoConfirmarCitas.job')
+const authRateLimit = require('./services/authRateLimit.service')
 
 
 
@@ -49,19 +50,37 @@ const { verificarMembresiasVencidas } = require('./controllers/membresias.contro
 // ─────────────────────────────────────────────────────────────────────────────
 const app = express()
 
+if (env.NODE_ENV === 'production') app.set('trust proxy', 1)
+app.disable('x-powered-by')
+
 // ── Middlewares globales ──────────────────────────────────────────────────────
 app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }))
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('X-Frame-Options', 'DENY')
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+  if (env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=15552000')
+  }
+  next()
+})
 app.use(express.json({
   verify: (req, res, buffer) => {
     req.rawBody = Buffer.from(buffer)
   },
 }))
-app.use(session({ secret: env.SESSION_SECRET, resave: false, saveUninitialized: false }))
+app.use(session({
+  secret: env.SESSION_SECRET,
+  resave: false,
+  saveUninitialized: false,
+  cookie: { httpOnly: true, secure: env.NODE_ENV === 'production', sameSite: 'lax' },
+}))
 app.use(passport.initialize())
 app.use(passport.session())
 
 app.use((req, res, next) => {
-    logger.debug({ method: req.method, url: req.originalUrl }, 'HTTP request')
+    logger.debug({ method: req.method, url: req.path }, 'HTTP request')
     next();
 });
 
@@ -190,6 +209,15 @@ app.listen(PORT, '0.0.0.0', () => {
   setInterval(runAutoConfirmation, 60 * 1000)
   }
 })
+
+// El registro del limitador se limpia aunque se desactiven los trabajos del negocio.
+const cleanupAuthRateLimits = () => {
+  authRateLimit.cleanup().catch((error) => {
+    logger.warn({ errorName: error.name }, 'No se pudieron limpiar los límites de autenticación vencidos')
+  })
+}
+cleanupAuthRateLimits()
+setInterval(cleanupAuthRateLimits, 60 * 60 * 1000)
 
 // ── Manejo de errores no capturados ──────────────────────────────────────────
 process.on('uncaughtException', (err) => {

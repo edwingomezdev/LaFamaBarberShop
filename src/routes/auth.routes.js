@@ -92,7 +92,8 @@ router.get('/google/callback',
   passport.authenticate('google', { session: false, failureRedirect: `${getAppBaseUrl() || ''}/login?error=true` }),
   (req, res) => {
     const { token, usuario } = req.user
-    res.redirect(`${getAppBaseUrl() || '/'}?token=${token}&usuario=${encodeURIComponent(JSON.stringify(usuario))}`)
+    const fragment = new URLSearchParams({ token, usuario: JSON.stringify(usuario) }).toString()
+    res.redirect(`${getAppBaseUrl() || '/'}#${fragment}`)
   }
 )
 

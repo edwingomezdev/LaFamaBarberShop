@@ -12,6 +12,7 @@ const {
   eliminarBarbero
 } = require('../controllers/barberos.controller')
 const { verificarToken, soloAdmin } = require('../middlewares/auth.middleware')
+const authRateLimit = require('../services/authRateLimit.service')
 const { z } = require('zod')
 
 const formatoHora = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -36,35 +37,18 @@ const horariosBarberoSchema = z.array(z.object({
   }), 'La pausa debe quedar completa y dentro del horario de trabajo')
 
 // Login barbero con PIN — debe ir ANTES de /:id
-const pinAttempts = new Map()
-
 router.post('/login', async (req, res) => {
   try {
     const { barberoId, pin } = req.body
     const ip = req.ip || req.connection.remoteAddress
-    const key = `${ip}_${barberoId}`
 
-    if (!barberoId || !pin) {
+    if (!Number.isInteger(Number(barberoId)) || Number(barberoId) <= 0 || !/^\d{4}$/.test(String(pin || ''))) {
       return res.status(400).json({ error: 'Datos incompletos' })
     }
 
-    // Verificar bloqueo
-    const attempts = pinAttempts.get(key) || { count: 0, lastAttempt: null }
-    if (attempts.count >= 5) {
-      const minutosBloqueo = 15
-      const tiempoTranscurrido = (Date.now() - attempts.lastAttempt) / 1000 / 60
-      if (tiempoTranscurrido < minutosBloqueo) {
-        const minutosRestantes = Math.ceil(minutosBloqueo - tiempoTranscurrido)
-        return res.status(429).json({
-          error: `Demasiados intentos fallidos. Intenta de nuevo en ${minutosRestantes} minuto(s)`
-        })
-      } else {
-        pinAttempts.delete(key)
-      }
-    }
-
     const barbero = await prisma.barbero.findUnique({
-      where: { id: Number(barberoId) }
+      where: { id: Number(barberoId) },
+      select: { id: true, nombre: true, especialidad: true, activo: true, pin: true },
     })
 
     if (!barbero || !barbero.activo) {
@@ -75,14 +59,21 @@ router.post('/login', async (req, res) => {
       return res.status(401).json({ error: 'Este barbero no tiene PIN asignado' })
     }
 
+    const rateLimitKey = authRateLimit.keyFor('barbero-login', ip, String(barbero.id))
+    const minutosBloqueo = await authRateLimit.getBlockedMinutes(rateLimitKey)
+    if (minutosBloqueo > 0) {
+      return res.status(429).json({ error: `Demasiados intentos fallidos. Intenta de nuevo en ${minutosBloqueo} minuto(s)` })
+    }
+
     const pinValido = await bcrypt.compare(pin, barbero.pin)
     if (!pinValido) {
-      pinAttempts.set(key, { count: (attempts.count || 0) + 1, lastAttempt: Date.now() })
+      const attempt = await authRateLimit.registerFailure(rateLimitKey)
+      if (attempt.blockedUntil) return res.status(429).json({ error: 'Demasiados intentos fallidos. Intenta de nuevo en 15 minutos' })
       return res.status(401).json({ error: 'PIN incorrecto' })
     }
 
     // Login exitoso — limpiar intentos
-    pinAttempts.delete(key)
+    await authRateLimit.clear(rateLimitKey)
 
     res.json({
       mensaje: 'Acceso concedido',

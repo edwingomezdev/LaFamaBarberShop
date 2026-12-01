@@ -31,7 +31,12 @@ const misCitas = async (req, res, next) => {
 
 const obtenerCita = async (req, res, next) => {
   try {
-    res.json(await citasService.obtener(req.params.id))
+    const cita = await citasService.obtener(req.params.id)
+    const puedeVerTodas = ['ADMIN', 'RECEPCION'].includes(req.usuario?.rol)
+    if (!puedeVerTodas && (req.usuario?.rol !== 'CLIENTE' || cita.usuarioId !== req.usuario.id)) {
+      return res.status(404).json({ error: 'Cita no encontrada' })
+    }
+    res.json(cita)
   } catch (err) { next(err) }
 }
 

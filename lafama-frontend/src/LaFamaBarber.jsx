@@ -664,12 +664,15 @@ export default function App() {
   }, [token]);
 
   useEffect(() => {
-    // Capturar token de Google OAuth
+    // Leer el resultado OAuth desde el fragmento para que token y datos no viajen en requests ni Referer.
     const params = new URLSearchParams(window.location.search);
-    const googleToken = params.get('token');
-    const googleUsuario = params.get('usuario');
+    const fragmentParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const googleToken = fragmentParams.get('token') || params.get('token');
+    const googleUsuario = fragmentParams.get('usuario') || params.get('usuario');
     if (googleToken && googleUsuario) {
-      const usr = JSON.parse(decodeURIComponent(googleUsuario));
+      let usr;
+      try { usr = JSON.parse(googleUsuario); }
+      catch { usr = JSON.parse(decodeURIComponent(googleUsuario)); }
       localStorage.setItem('token', googleToken);
       localStorage.setItem('usuario', JSON.stringify(usr));
       // Consume el resultado del callback OAuth y actualiza la sesión de React.

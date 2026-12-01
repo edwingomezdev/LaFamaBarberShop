@@ -4,7 +4,7 @@ const conversationManager = require('../automation/conversation/conversation.man
 
 const normalizar = (telefono) => String(telefono || '').replace(/\D/g, '')
 const citaPorCliente = async (telefono, citaId) => {
-  const cita = await prisma.cita.findUnique({ where: { id: Number(citaId) }, include: { usuario: true, servicios: { include: { servicio: true } } } })
+  const cita = await prisma.cita.findUnique({ where: { id: Number(citaId) }, include: { usuario: { select: { telefono: true } }, servicios: { include: { servicio: true } } } })
   if (!cita || normalizar(cita.usuario.telefono) !== normalizar(telefono)) return null
   return cita
 }

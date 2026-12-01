@@ -3,6 +3,7 @@ const router = express.Router()
 const prisma = require('../prisma')
 const { verificarToken, soloAdmin } = require('../middlewares/auth.middleware')
 const { createError } = require('../middlewares/error.middleware')
+const BARBERO_PUBLIC_SELECT = require('../utils/barberoPublicSelect')
 
 /**
  * GET /api/usuarios
@@ -47,7 +48,7 @@ router.get('/:id', verificarToken, soloAdmin, async (req, res, next) => {
         telefono: true,
         rol: true,
         createdAt: true,
-        citas: { orderBy: { fecha: 'desc' }, take: 5, include: { barbero: true, servicios: { include: { servicio: true } } } },
+        citas: { orderBy: { fecha: 'desc' }, take: 5, include: { barbero: { select: BARBERO_PUBLIC_SELECT }, servicios: { include: { servicio: true } } } },
         membresias: { include: { membresia: true }, orderBy: { createdAt: 'desc' } },
       },
     })

@@ -1,10 +1,11 @@
 const prisma = require('../prisma')
 const { createError } = require('../middlewares/error.middleware')
+const BARBERO_PUBLIC_SELECT = require('../utils/barberoPublicSelect')
 
 const VENTA_INCLUDE = {
   cita: {
     include: {
-      barbero: true,
+      barbero: { select: BARBERO_PUBLIC_SELECT },
       usuario: { select: { id: true, nombre: true } },
       servicios: { include: { servicio: true } },
     },

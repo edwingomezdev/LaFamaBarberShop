@@ -81,7 +81,23 @@ const syncPending = async () => {
     throw error
   }
   if (!integration) return
-  const citas = await prisma.cita.findMany({ where: { calendarSyncStatus: { in: ['PENDIENTE', 'ERROR'] }, calendarSyncIntentos: { lt: 8 }, OR: [{ estado: { in: ['PENDIENTE', 'CONFIRMADA'] }, fecha: { gte: todayStartUtc() } }, { estado: { in: ['CANCELADA', 'NO_ASISTIO'] }, googleCalendarEventId: { not: null } }] }, include: { usuario: true, barbero: true, servicios: { include: { servicio: true } } }, orderBy: { id: 'asc' }, take: 20 })
+  const citas = await prisma.cita.findMany({
+    where: {
+      calendarSyncStatus: { in: ['PENDIENTE', 'ERROR'] },
+      calendarSyncIntentos: { lt: 8 },
+      OR: [
+        { estado: { in: ['PENDIENTE', 'CONFIRMADA'] }, fecha: { gte: todayStartUtc() } },
+        { estado: { in: ['CANCELADA', 'NO_ASISTIO'] }, googleCalendarEventId: { not: null } },
+      ],
+    },
+    include: {
+      usuario: { select: { nombre: true, telefono: true } },
+      barbero: { select: { nombre: true } },
+      servicios: { include: { servicio: true } },
+    },
+    orderBy: { id: 'asc' },
+    take: 20,
+  })
   if (!citas.length) return
   const accessToken = await getAccess(integration)
   const api = axios.create({ baseURL: `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(integration.calendarId)}/events`, headers: { Authorization: `Bearer ${accessToken}` } })
@@ -98,7 +114,7 @@ const syncPending = async () => {
         const endMinute = endTotal % 60
         const local = `${cita.fecha.toISOString().slice(0, 10)}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00`
         const end = `${cita.fecha.toISOString().slice(0, 10)}T${String(endHour).padStart(2, '0')}:${String(endMinute).padStart(2, '0')}:00`
-        const event = { id: eventId, summary: `Cita ${cita.usuario.nombre} — ${cita.servicios.map((item) => item.servicio.nombre).join(', ')}`, description: `Barbero: ${cita.barbero.nombre}\nCliente: ${cita.usuario.nombre}${cita.usuario.telefono ? `\nTeléfono: ${cita.usuario.telefono}` : ''}\nEstado: ${cita.estado}${cita.nota ? `\nNota: ${cita.nota}` : ''}`, start: { dateTime: local, timeZone: 'America/Bogota' }, end: { dateTime: end, timeZone: 'America/Bogota' } }
+        const event = { id: eventId, summary: `Cita ${cita.usuario.nombre} — ${cita.servicios.map((item) => item.servicio.nombre).join(', ')}`, description: `Barbero: ${cita.barbero.nombre}\nCliente: ${cita.usuario.nombre}\nEstado: ${cita.estado}`, start: { dateTime: local, timeZone: 'America/Bogota' }, end: { dateTime: end, timeZone: 'America/Bogota' } }
         const current = await api.get(`/${eventId}`).catch((e) => { if (e.response?.status === 404) return null; throw e })
         if (current) await api.put(`/${eventId}`, event)
         else await api.post('', event)

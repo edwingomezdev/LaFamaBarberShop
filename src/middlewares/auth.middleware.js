@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken')
+const prisma = require('../prisma')
 
-const verificarToken = (req, res, next) => {
+const verificarToken = async (req, res, next) => {
   // El token llega en el header así:
   // Authorization: Bearer eyJhbGci...
   const authHeader = req.headers['authorization']
@@ -10,16 +11,29 @@ const verificarToken = (req, res, next) => {
     return res.status(401).json({ error: 'Acceso denegado. Token requerido' })
   }
 
+  let decoded
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET)
-    req.usuario = decoded // guardamos los datos del usuario en la petición
-    next() // dejamos pasar
+    decoded = jwt.verify(token, process.env.JWT_SECRET)
   } catch (error) {
-    res.status(401).json({ error: 'Token inválido o expirado' })
+    return res.status(401).json({ error: 'Token inválido o expirado' })
+  }
+
+  try {
+    const usuarioActual = await prisma.usuario.findUnique({
+      where: { id: Number(decoded.id) },
+      select: { id: true, rol: true },
+    })
+    if (!usuarioActual || usuarioActual.rol !== decoded.rol) {
+      return res.status(401).json({ error: 'La cuenta cambió o ya no está activa. Inicia sesión de nuevo.' })
+    }
+    req.usuario = { ...decoded, rol: usuarioActual.rol }
+    next()
+  } catch (error) {
+    next(error)
   }
 }
 
-const verificarBarberoToken = (req, res, next) => {
+const verificarBarberoToken = async (req, res, next) => {
   const authHeader = req.headers['authorization']
   const token = authHeader && authHeader.split(' ')[1]
 
@@ -27,19 +41,32 @@ const verificarBarberoToken = (req, res, next) => {
     return res.status(401).json({ error: 'Acceso denegado. Token de barbero requerido' })
   }
 
+  let decoded
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET)
-    if (decoded.tipo !== 'BARBERO' || !decoded.barberoId) {
-      return res.status(403).json({ error: 'Acceso denegado. Se requiere sesion de barbero' })
+    decoded = jwt.verify(token, process.env.JWT_SECRET)
+  } catch (error) {
+    return res.status(401).json({ error: 'Token de barbero invalido o expirado' })
+  }
+  if (decoded.tipo !== 'BARBERO' || !decoded.barberoId) {
+    return res.status(403).json({ error: 'Acceso denegado. Se requiere sesion de barbero' })
+  }
+
+  try {
+    const barberoActual = await prisma.barbero.findUnique({
+      where: { id: Number(decoded.barberoId) },
+      select: { id: true, activo: true },
+    })
+    if (!barberoActual?.activo) {
+      return res.status(401).json({ error: 'La cuenta de barbero ya no está activa. Inicia sesión de nuevo.' })
     }
     req.barbero = decoded
     next()
   } catch (error) {
-    res.status(401).json({ error: 'Token de barbero invalido o expirado' })
+    next(error)
   }
 }
 
-const verificarTokenFlexible = (req, res, next) => {
+const verificarTokenFlexible = async (req, res, next) => {
   const authHeader = req.headers['authorization']
   const token = authHeader && authHeader.split(' ')[1]
 
@@ -47,13 +74,40 @@ const verificarTokenFlexible = (req, res, next) => {
     return res.status(401).json({ error: 'Acceso denegado. Token requerido' })
   }
 
+  let decoded
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET)
-    req.usuario = decoded.rol ? decoded : null
-    req.barbero = decoded.tipo === 'BARBERO' ? decoded : null
+    decoded = jwt.verify(token, process.env.JWT_SECRET)
+  } catch (error) {
+    return res.status(401).json({ error: 'Token invalido o expirado' })
+  }
+
+  try {
+    if (decoded.rol && decoded.id) {
+      const usuarioActual = await prisma.usuario.findUnique({
+        where: { id: Number(decoded.id) },
+        select: { id: true, rol: true },
+      })
+      if (!usuarioActual || usuarioActual.rol !== decoded.rol) {
+        return res.status(401).json({ error: 'La cuenta cambió o ya no está activa. Inicia sesión de nuevo.' })
+      }
+      req.usuario = { ...decoded, rol: usuarioActual.rol }
+      req.barbero = null
+    } else if (decoded.tipo === 'BARBERO' && decoded.barberoId) {
+      const barberoActual = await prisma.barbero.findUnique({
+        where: { id: Number(decoded.barberoId) },
+        select: { id: true, activo: true },
+      })
+      if (!barberoActual?.activo) {
+        return res.status(401).json({ error: 'La cuenta de barbero ya no está activa. Inicia sesión de nuevo.' })
+      }
+      req.usuario = null
+      req.barbero = decoded
+    } else {
+      return res.status(403).json({ error: 'Acceso denegado' })
+    }
     next()
   } catch (error) {
-    res.status(401).json({ error: 'Token invalido o expirado' })
+    next(error)
   }
 }
 
