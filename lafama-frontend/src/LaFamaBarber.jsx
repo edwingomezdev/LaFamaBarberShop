@@ -1,11 +1,12 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { FaWhatsapp, FaInstagram, FaMapMarkerAlt, FaCut } from "react-icons/fa";
+import { FaWhatsapp, FaInstagram, FaMapMarkerAlt, FaCut, FaCalendarAlt } from "react-icons/fa";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
 import ReservaModal from "./components/ReservaModal";
+import ReservationQr from "./components/ReservationQr";
 import { API } from "./services/api";
 import { formatFechaCalendario } from "./utils/fechaCalendario";
 
@@ -521,6 +522,8 @@ function HeroCarousel({ onReservar, onServicios }) {
         </div>
       </div>
 
+      <ReservationQr hero />
+
       <button className="carousel-arrow prev" onClick={() => handleNav(current - 1)}>‹</button>
       <button className="carousel-arrow next" onClick={() => handleNav(current + 1)}>›</button>
 
@@ -589,6 +592,7 @@ export default function App() {
   const [confirmData, setConfirmData] = useState(null);
   const [toast, setToast] = useState(null);
   const [vista, setVista] = useState('home');
+  const [customerTheme, setCustomerTheme] = useState(() => localStorage.getItem('customer-theme') === 'light' ? 'light' : 'dark');
   const [miMembresia, setMiMembresia] = useState(null);
   const [showReservaModal, setShowReservaModal] = useState(false);
   const reservaTrasLoginRef = useRef(false);
@@ -1017,10 +1021,24 @@ export default function App() {
       </>)}
 
       {vista === 'citas' && (
-        <section className="section" style={{ paddingTop: '120px' }}>
+        <section className={`section customer-appointments customer-appointments--${customerTheme}`} style={{ paddingTop: '120px' }}>
           <div className="section-header">
             <span className="section-tag">Tu historial</span>
             <h2 className="section-title">MIS<br />CITAS</h2>
+            <button
+              type="button"
+              className="customer-theme-toggle"
+              onClick={() => setCustomerTheme(current => {
+                const next = current === 'dark' ? 'light' : 'dark';
+                localStorage.setItem('customer-theme', next);
+                return next;
+              })}
+              aria-label={`Cambiar a modo ${customerTheme === 'dark' ? 'claro' : 'oscuro'}`}
+              aria-pressed={customerTheme === 'light'}
+            >
+              <span aria-hidden="true">{customerTheme === 'dark' ? '☀' : '☾'}</span>
+              {customerTheme === 'dark' ? 'Modo claro' : 'Modo oscuro'}
+            </button>
           </div>
 
           {miMembresia && (
@@ -1073,7 +1091,10 @@ export default function App() {
                     <div className="cita-grupo-lista">
                       {citasGrupo.map(c => {
                         const activa = ['PENDIENTE', 'CONFIRMADA'].includes(c.estado);
-                        const pasada = activa && fechaHoraCita(c).getTime() <= Date.now();
+                        const minutosHastaCita = (fechaHoraCita(c).getTime() - Date.now()) / 60000;
+                        const pasada = activa && minutosHastaCita <= 0;
+                        const puedeCambiarHora = activa && minutosHastaCita > 20;
+                        const puedeCancelar = activa && minutosHastaCita > 0;
                         const estadoVista = c.estado === 'COMPLETADA'
                           ? 'Finalizada'
                           : c.estado === 'NO_ASISTIO'
@@ -1096,10 +1117,11 @@ export default function App() {
                               {c.nota && <span className="cita-item-detalle">📝 {c.nota}</span>}
                               {pasada && <span className="cita-item-detalle cita-item-cierre-hint">El equipo actualizará si fue atendida o si no asististe.</span>}
                             </div>
-                            {activa && !pasada && <div className="cita-item-acciones">
-                              <button className="cita-item-cambiar" onClick={() => { setCitaEditando(citaEditando?.id === c.id ? null : c); setFechaReprogramacion(''); setHorasReprogramacion([]); }}>Cambiar hora</button>
-                              <button className="cita-item-cancelar" onClick={() => cancelarCita(c.id)}>Cancelar</button>
+                            {(puedeCambiarHora || puedeCancelar) && <div className="cita-item-acciones">
+                              {puedeCambiarHora && <button className="cita-item-cambiar" onClick={() => { setCitaEditando(citaEditando?.id === c.id ? null : c); setFechaReprogramacion(''); setHorasReprogramacion([]); }}>Cambiar hora</button>}
+                              {puedeCancelar && <button className="cita-item-cancelar" onClick={() => cancelarCita(c.id)}>Cancelar</button>}
                             </div>}
+                            {activa && minutosHastaCita > 0 && minutosHastaCita <= 20 && <p className="cita-item-cierre-hint">Faltan 20 minutos o menos: para liberar el espacio, solo puedes cancelar la cita.</p>}
                             {citaEditando?.id === c.id && <div className="cita-reprogramar">
                               <label>Elige otra fecha <input type="date" min={new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date())} value={fechaReprogramacion} onChange={(event) => buscarHorasReprogramacion(c, event.target.value)} /></label>
                               {cargandoReprogramacion ? <span>Buscando horarios…</span> : fechaReprogramacion && !horasReprogramacion.length ? <span>No hay espacios libres ese día.</span> : null}
@@ -1248,10 +1270,20 @@ export default function App() {
       </div>
 
       <div className="mobile-action-bar">
-        <a href="https://www.instagram.com/lafamabarbergr" target="_blank" rel="noopener noreferrer" className="mab-item mab-instagram">
-          <FaInstagram className="mab-icon" />
-          <span className="mab-label">Instagram</span>
-        </a>
+        {usuario ? (
+          <button type="button" className={`mab-item mab-my-appointments ${vista === 'citas' ? 'active' : ''}`} onClick={() => {
+            setVista('citas');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }} aria-current={vista === 'citas' ? 'page' : undefined}>
+            <FaCalendarAlt className="mab-icon" />
+            <span className="mab-label">Mis citas</span>
+          </button>
+        ) : (
+          <a href="https://www.instagram.com/lafamabarbergr" target="_blank" rel="noopener noreferrer" className="mab-item mab-instagram">
+            <FaInstagram className="mab-icon" />
+            <span className="mab-label">Instagram</span>
+          </a>
+        )}
         <a href="https://wa.me/573013090185?text=Hola%20quiero%20agendar%20un%20corte" target="_blank" rel="noopener noreferrer" className="mab-item mab-whatsapp">
           <FaWhatsapp className="mab-icon" />
           <span className="mab-label">WhatsApp</span>

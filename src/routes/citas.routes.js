@@ -18,6 +18,7 @@ const validate = require('../middlewares/validate.middleware')
 const { citaSchema, citaInvitadoSchema, estadoSchema, reprogramarCitaSchema, finalizarBarberoSchema, noAsistenciaSchema } = require('../validators/citas.validator')
 const prisma = require('../prisma')
 const citasService = require('../services/citas.service')
+const pushNotifications = require('../services/pushNotifications.service')
 const { maskPhoneForBarber } = require('../utils/phoneMask')
 
 // ── Rutas fijas primero (antes de /:id) ──
@@ -26,6 +27,10 @@ router.post('/invitado', validate(citaInvitadoSchema), agendarCitaInvitado)
 router.post('/', verificarToken, validate(citaSchema), agendarCita)
 router.get('/', verificarToken, soloAdmin, obtenerCitas)
 router.get('/mis-citas', verificarToken, misCitas)
+router.get('/activas', verificarToken, permitirRoles('ADMIN', 'RECEPCION'), async (_req, res, next) => {
+  try { res.json(await citasService.listarActivasParaPersonal()) }
+  catch (error) { next(error) }
+})
 router.get('/horas-ocupadas', horasOcupadas)
 router.get('/slots-disponibles', slotsDisponibles)
 router.get('/hoy', verificarToken, permitirRoles('ADMIN', 'RECEPCION'), agendaDeHoy)
@@ -33,7 +38,11 @@ router.post('/walk-in', verificarToken, permitirRoles('ADMIN', 'RECEPCION'), wal
 router.put('/:id/reprogramar', verificarToken, permitirRoles('CLIENTE', 'ADMIN', 'RECEPCION'), validate(reprogramarCitaSchema), async (req, res, next) => {
   try {
     const usuarioId = ['ADMIN', 'RECEPCION'].includes(req.usuario.rol) ? undefined : req.usuario.id
-    res.json(await citasService.reprogramar({ id: req.params.id, ...req.body, usuarioId }))
+    const cita = await citasService.reprogramar({ id: req.params.id, ...req.body, usuarioId })
+    void pushNotifications.notifyRescheduledAppointment(cita).catch((error) => {
+      console.error('No se pudo notificar la reprogramación al barbero:', error)
+    })
+    res.json(cita)
   }
   catch (error) { next(error) }
 })

@@ -3171,8 +3171,13 @@ export default function AdminPanel({ panel = "admin" }) {
         if (!activo || !Array.isArray(actuales)) return;
         const anteriores = previousStatusesRef.current;
         if (anteriores) {
-          const canceladas = actuales.filter(c => ['PENDIENTE', 'CONFIRMADA'].includes(anteriores.get(c.id)) && c.estado === 'CANCELADA');
-          const inasistencias = actuales.filter(c => ['PENDIENTE', 'CONFIRMADA'].includes(anteriores.get(c.id)) && c.estado === 'NO_ASISTIO');
+          const canceladas = actuales.filter(c => ['PENDIENTE', 'CONFIRMADA'].includes(anteriores.get(c.id)?.estado) && c.estado === 'CANCELADA');
+          const inasistencias = actuales.filter(c => ['PENDIENTE', 'CONFIRMADA'].includes(anteriores.get(c.id)?.estado) && c.estado === 'NO_ASISTIO');
+          const reprogramadas = actuales.filter(c => {
+            const anterior = anteriores.get(c.id);
+            return anterior && ['PENDIENTE', 'CONFIRMADA'].includes(anterior.estado)
+              && (String(anterior.fecha).slice(0, 10) !== String(c.fecha).slice(0, 10) || anterior.hora !== c.hora);
+          });
           if (inasistencias.length) {
             const c = inasistencias[0];
             setCitaAlert(`No asistió: ${c.usuario?.nombre || 'Cliente'} · ${c.hora} · ${c.barbero?.nombre || 'Barbero'}`);
@@ -3181,9 +3186,13 @@ export default function AdminPanel({ panel = "admin" }) {
             const c = canceladas[0];
             setCitaAlert(`Cita cancelada: ${c.usuario?.nombre || 'Cliente'} · ${c.hora} · ${c.barbero?.nombre || 'Barbero'}`);
             setTimeout(() => setCitaAlert(''), 8000);
+          } else if (reprogramadas.length) {
+            const c = reprogramadas[0];
+            setCitaAlert(`Cita reprogramada: ${c.usuario?.nombre || 'Cliente'} · ${String(c.fecha).slice(0, 10)} · ${c.hora} · ${c.barbero?.nombre || 'Barbero'}`);
+            setTimeout(() => setCitaAlert(''), 8000);
           }
         }
-        previousStatusesRef.current = new Map(actuales.map(c => [c.id, c.estado]));
+        previousStatusesRef.current = new Map(actuales.map(c => [c.id, c]));
         setCitas(actuales);
       } catch {
         // Un error de un ciclo de sondeo no debe cerrar la sesión ni interrumpir el panel.

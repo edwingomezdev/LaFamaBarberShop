@@ -65,4 +65,25 @@ const notifyNewAppointment = async (cita) => {
   }))
 }
 
-module.exports = { getPublicKey, saveSubscription, removeSubscription, notifyNewAppointment }
+const notifyRescheduledAppointment = async (cita) => {
+  if (!configured || !cita?.barberoId) return
+  const subscriptions = await prisma.barberoPushSubscription.findMany({ where: { barberoId: cita.barberoId } })
+  if (!subscriptions.length) return
+  const fecha = new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(cita.fecha))
+  const payload = JSON.stringify({
+    title: 'Cita reprogramada · La Fama Barber',
+    body: `${cita.usuario?.nombre || 'Un cliente'} · ahora ${fecha} a las ${cita.hora}`,
+    url: '/barbero',
+    tag: `cita-reprogramada-${cita.id}`,
+  })
+  await Promise.all(subscriptions.map(async (row) => {
+    try {
+      await webpush.sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, payload, { TTL: 60 * 60 })
+    } catch (error) {
+      if ([404, 410].includes(error.statusCode)) await prisma.barberoPushSubscription.deleteMany({ where: { id: row.id } })
+      else logger.warn({ err: error, barberoId: cita.barberoId }, 'No se pudo avisar la reprogramación al barbero')
+    }
+  }))
+}
+
+module.exports = { getPublicKey, saveSubscription, removeSubscription, notifyNewAppointment, notifyRescheduledAppointment }

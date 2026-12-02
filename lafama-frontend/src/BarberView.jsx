@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { API } from "./services/api";
 import { formatFechaCalendario } from "./utils/fechaCalendario";
+import ReservationQr from "./components/ReservationQr";
 
 const getToken = () => localStorage.getItem("barber_token");
 const fechaHoyBogota = () => new Intl.DateTimeFormat("en-CA", {
@@ -288,7 +289,6 @@ export default function BarberView() {
   const [toasts, setToasts] = useState([]);
   const [sessionToast, setSessionToast] = useState(null);
   const [nuevasCitas, setNuevasCitas] = useState(new Set());
-  const [notifPermission, setNotifPermission] = useState(() => ('Notification' in window ? Notification.permission : 'unsupported'));
   const [pushStatus, setPushStatus] = useState('checking');
   const [clock, setClock] = useState(new Date());
   const [refreshProgress, setRefreshProgress] = useState(0);
@@ -336,6 +336,11 @@ export default function BarberView() {
         const nuevas = proximasCitas.filter(c => !prevById.has(c.id));
         const confirmadas = proximasCitas.filter(c => prevById.get(c.id)?.estado === "PENDIENTE" && c.estado === "CONFIRMADA");
         const canceladas = proximasCitas.filter(c => ['PENDIENTE', 'CONFIRMADA'].includes(prevById.get(c.id)?.estado) && c.estado === "CANCELADA");
+        const reprogramadas = proximasCitas.filter(c => {
+          const anterior = prevById.get(c.id);
+          return anterior && ['PENDIENTE', 'CONFIRMADA'].includes(anterior.estado)
+            && (String(anterior.fecha).slice(0, 10) !== String(c.fecha).slice(0, 10) || anterior.hora !== c.hora);
+        });
 
         if (nuevas.length > 0) {
           playNotificationSound();
@@ -366,6 +371,15 @@ export default function BarberView() {
           if (typeof Notification !== 'undefined' && Notification.permission === "granted") {
             new Notification("✕ Cita cancelada — La Fama Barber", {
               body: `${c.usuario?.nombre} · ${c.hora} · el espacio quedó libre.`,
+            });
+          }
+        });
+
+        reprogramadas.forEach(c => {
+          addToast(c, "↻ Cita reprogramada por el cliente");
+          if (typeof Notification !== 'undefined' && Notification.permission === "granted") {
+            new Notification("↻ Cita reprogramada — La Fama Barber", {
+              body: `${c.usuario?.nombre || 'Cliente'} · ${formatFechaCalendario(c.fecha)} · ${c.hora}`,
             });
           }
         });
@@ -458,7 +472,6 @@ export default function BarberView() {
     }
     try {
       const perm = await Notification.requestPermission();
-      setNotifPermission(perm);
       if (perm !== 'granted') {
         setPushStatus(perm === 'denied' ? 'denied' : 'idle');
         return;
@@ -487,9 +500,10 @@ export default function BarberView() {
   };
 
   useEffect(() => {
-    if (!barbero || !('serviceWorker' in navigator) || !('PushManager' in window)) {
-      setPushStatus('unsupported');
-      return;
+    if (!barbero) return;
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+      const unsupportedTimer = window.setTimeout(() => setPushStatus('unsupported'), 0);
+      return () => window.clearTimeout(unsupportedTimer);
     }
     let cancelled = false;
     Promise.all([
@@ -668,6 +682,7 @@ if (!barbero) {
         </div>
 
         {/* BANNER NOTIFICACIONES */}
+        {activeTab === "citas" && <ReservationQr compact />}
         {activeTab === "citas" && ['idle', 'checking', 'unconfigured', 'denied', 'error'].includes(pushStatus) && (
           <div className="notif-banner">
             <span className="notif-banner-text">

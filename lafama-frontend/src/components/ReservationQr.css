@@ -1,0 +1,18 @@
+.reservation-qr { display: flex; align-items: center; gap: 18px; width: min(100% - 48px, 900px); box-sizing: border-box; margin: 28px auto; padding: 18px; border: 1px solid rgba(192,57,43,.38); border-radius: 14px; background: linear-gradient(110deg, rgba(255,255,255,.045), rgba(255,255,255,.015)); color: var(--blanco, #f3f0e8); }
+.reservation-qr img { display: block; width: 112px; height: 112px; flex: 0 0 112px; object-fit: contain; padding: 5px; border-radius: 8px; background: #fff; }
+.reservation-qr div { display: grid; gap: 6px; }
+.reservation-qr strong { font: 22px 'Bebas Neue', sans-serif; letter-spacing: .8px; }
+.reservation-qr span { color: var(--gris, #999); font-size: 13px; line-height: 1.5; }
+.reservation-qr-compact { width: 100%; margin: 0 0 18px; padding: 12px; gap: 12px; }
+.reservation-qr-compact img { width: 76px; height: 76px; flex-basis: 76px; }
+.reservation-qr-compact strong { font-size: 18px; }
+.reservation-qr-compact span { font-size: 11px; }
+.reservation-qr-hero { display: flex; }
+@media (min-width: 1024px) {
+  .reservation-qr-hero { position: absolute; z-index: 12; top: 50%; right: clamp(38px, 7vw, 112px); display: flex; flex-direction: column; width: clamp(200px, 16vw, 240px); margin: 0; padding: 16px; gap: 12px; transform: translateY(-50%); text-align: center; background: rgba(8, 9, 10, .78); border-color: rgba(192,57,43,.62); box-shadow: 0 14px 42px rgba(0,0,0,.28), 0 0 24px rgba(192,57,43,.08); backdrop-filter: blur(8px); }
+  .reservation-qr-hero img { width: 148px; height: 148px; flex-basis: 148px; align-self: center; }
+  .reservation-qr-hero div { justify-items: center; }
+  .reservation-qr-hero strong { font-size: 21px; }
+  .reservation-qr-hero span { font-size: 12px; }
+}
+@media (max-width: 600px) { .reservation-qr { width: calc(100% - 28px); margin: 20px auto; padding: 14px; gap: 14px; } .reservation-qr img { width: 88px; height: 88px; flex-basis: 88px; } .reservation-qr strong { font-size: 20px; } .reservation-qr span { font-size: 12px; } .reservation-qr-compact { width: 100%; margin: 0 0 14px; } .reservation-qr-compact img { width: 68px; height: 68px; flex-basis: 68px; } }

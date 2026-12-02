@@ -67,6 +67,7 @@ export default function RecepcionPanel() {
     return fechaHoyBogota();
   });
   const prevAgendaRef = useRef([]);
+  const prevSeguimientoRef = useRef(null);
   const primeraCargaRef = useRef(true);
 
   const headers = useMemo(() => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }), [token]);
@@ -79,13 +80,14 @@ export default function RecepcionPanel() {
   const cargarDatos = useCallback(async () => {
     setLoading(true);
     try {
-      const [resAgenda, resPendientes, resCaja, resProductos, resBarberos, resServicios] = await Promise.all([
+      const [resAgenda, resPendientes, resCaja, resProductos, resBarberos, resServicios, resSeguimiento] = await Promise.all([
         fetch(`${API}/citas/hoy?fecha=${fechaAgenda}`, { headers }),
         fetch(`${API}/ventas/pendientes`, { headers }),
         fetch(`${API}/ventas/caja-del-dia`, { headers }),
         fetch(`${API}/productos`),
         fetch(`${API}/barberos`),
         fetch(`${API}/servicios`),
+        fetch(`${API}/citas/activas`, { headers }),
       ]);
       if (resAgenda.status === 401 || resAgenda.status === 403) {
         localStorage.removeItem('recepcion_token');
@@ -94,6 +96,7 @@ export default function RecepcionPanel() {
         return;
       }
       const dataAgenda = await resAgenda.json();
+      const seguimiento = resSeguimiento.ok ? await resSeguimiento.json() : [];
 
       // Solo avisamos de citas nuevas cuando estamos viendo el día de hoy,
       // ya que es el único día donde "nueva cita" tiene sentido operativo.
@@ -116,8 +119,18 @@ export default function RecepcionPanel() {
           playNotificationSound();
           inasistencias.forEach(c => mostrarToast(`No asistió: ${c.usuario?.nombre} · ${c.hora} · ${c.barbero?.nombre}`, 'error'));
         }
+        const prevActivas = new Map((prevSeguimientoRef.current || []).map(c => [c.id, c]));
+        const reprogramadas = seguimiento.filter(c => {
+          const anterior = prevActivas.get(c.id);
+          return anterior && (String(anterior.fecha).slice(0, 10) !== String(c.fecha).slice(0, 10) || anterior.hora !== c.hora);
+        });
+        reprogramadas.slice(0, 3).forEach(c => {
+          playNotificationSound();
+          mostrarToast(`Cita reprogramada: ${c.usuario?.nombre} · ${String(c.fecha).slice(0, 10)} · ${c.hora} · ${c.barbero?.nombre}`);
+        });
       }
       prevAgendaRef.current = dataAgenda;
+      prevSeguimientoRef.current = seguimiento;
       primeraCargaRef.current = false;
 
       setAgenda(dataAgenda);

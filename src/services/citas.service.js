@@ -589,6 +589,12 @@ const listarPorUsuario = (usuarioId) =>
     },
   })
 
+const listarActivasParaPersonal = () => prisma.cita.findMany({
+  where: { estado: { in: ['PENDIENTE', 'CONFIRMADA'] } },
+  include: CITA_INCLUDE,
+  orderBy: [{ fecha: 'asc' }, { hora: 'asc' }],
+})
+
 const obtener = async (id) => {
   const cita = await prisma.cita.findUnique({
     where: {
@@ -783,6 +789,14 @@ const reprogramar = async ({ id, fecha, hora, usuarioId }) => {
   if (!cita) throw createError(404, 'Cita no encontrada')
   if (usuarioId && cita.usuarioId !== usuarioId) throw createError(403, 'No puedes reprogramar una cita que no es tuya')
   if (!['PENDIENTE', 'CONFIRMADA'].includes(cita.estado)) throw createError(400, 'Esta cita ya no se puede reprogramar')
+  if (usuarioId) {
+    const fechaOriginal = new Date(cita.fecha).toISOString().slice(0, 10)
+    const horaOriginal = String(cita.hora).slice(0, 5)
+    const inicioCita = new Date(`${fechaOriginal}T${horaOriginal}:00-05:00`).getTime()
+    if (Date.now() >= inicioCita - 20 * 60 * 1000) {
+      throw createError(400, 'Puedes cambiar la hora hasta 20 minutos antes de la cita. Después de ese momento, solo puedes cancelarla.')
+    }
+  }
   const barbero = await prisma.barbero.findUnique({ where: { id: cita.barberoId }, select: { activo: true } })
   if (!barbero?.activo) throw createError(409, 'El barbero ya no está disponible para reprogramar esta cita')
   const slots = await availabilityEngine.getAvailableSlots(
@@ -1040,6 +1054,7 @@ module.exports = {
   listar,
   listarPorFecha,
   listarPorUsuario,
+  listarActivasParaPersonal,
   obtenerAgendaBarbero,
   obtener,
   cambiarEstado,

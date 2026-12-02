@@ -1215,6 +1215,57 @@
   /* ── Barra de acciones rápidas, solo móvil ── */
   .mobile-action-bar { display: none; }
 
+  /* Área privada del cliente: selector de tema en Mis citas */
+  .customer-appointments {
+    min-height: 70vh;
+    transition: background-color .22s ease, color .22s ease;
+  }
+  .customer-appointments .cita-grupo {
+    border: 1px solid rgba(231,76,60,.48);
+    border-left: 4px solid var(--rojo-vivo);
+    border-radius: 10px;
+    box-shadow: 0 5px 20px rgba(0,0,0,.16);
+    overflow: hidden;
+  }
+  .customer-theme-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    margin: 18px 0 28px;
+    padding: 10px 16px;
+    border: 1px solid rgba(192,57,43,.55);
+    border-radius: 9px;
+    background: transparent;
+    color: var(--blanco);
+    font: 500 12px 'Oswald', sans-serif;
+    letter-spacing: 1px;
+    cursor: pointer;
+    transition: background-color .2s ease, color .2s ease, transform .2s ease;
+  }
+  .customer-theme-toggle:hover { background: var(--rojo); color: #fff; transform: translateY(-1px); }
+  .customer-theme-toggle span { font-size: 17px; line-height: 1; }
+  .customer-appointments--light {
+    --negro: #f2f4f7;
+    --negro2: #fff;
+    --negro3: #e8edf3;
+    --blanco: #18212b;
+    --gris: #5f6c7b;
+    --gris2: #aab3bd;
+    color: #18212b;
+    background: #f2f4f7;
+  }
+  .customer-appointments--light .section-title { color: #18212b; }
+  .customer-appointments--light .cita-grupo,
+  .customer-appointments--light .cita-card { background: #fff; border-color: rgba(192,57,43,.58); }
+  .customer-appointments--light .cita-grupo-header,
+  .customer-appointments--light .cita-item { border-color: #e7ebf0; }
+  .customer-appointments--light .cita-grupo { box-shadow: 0 5px 18px rgba(25,35,45,.06); }
+  .customer-appointments--light .cita-item-cierre-hint { color: #667383; }
+  .customer-appointments--light .empty-state { border-color: #d5dce5; color: #5f6c7b; }
+  .customer-appointments--light .cita-reprogramar { background: #fffaf0; }
+  .customer-appointments--light .cita-reprogramar input { background: #fff; color: #18212b; border-color: #cbd4de; }
+  .customer-appointments--light .cita-reprogramar button { background: #f2f4f7; }
+
   @media (max-width: 768px) {
     .whatsapp-float, .instagram-float, .floating-actions { display: none; }
 
@@ -1239,6 +1290,8 @@
     }
     .mab-icon { font-size: 19px; }
     .mab-label { font-size: 9px; letter-spacing: 1px; text-transform: uppercase; }
+    .mab-my-appointments.active { color: var(--rojo-vivo); }
+    .mab-my-appointments.active .mab-icon { filter: drop-shadow(0 0 4px rgba(231,76,60,.45)); }
 
     .mab-whatsapp .mab-icon,
     .mab-instagram .mab-icon { color: var(--gris); }

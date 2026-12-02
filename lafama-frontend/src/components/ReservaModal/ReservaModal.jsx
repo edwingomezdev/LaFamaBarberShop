@@ -61,12 +61,18 @@ export default function ReservaModal({
   const [nombreContacto, setNombreContacto] = useState(usuario?.nombre || '');
   const [telefonoContacto, setTelefonoContacto] = useState(usuario?.telefono || '');
   const [aceptaTerminos, setAceptaTerminos] = useState(false);
+  const [intentoConfirmar, setIntentoConfirmar] = useState(false);
   const telefonoDigitos = telefonoContacto.replace(/\D/g, '');
   const pendientesValidacion = [
     nombreContacto.trim().length < 2 && 'Escribe tu nombre.',
     (telefonoDigitos.length < 10 || telefonoDigitos.length > 15) && 'Ingresa un celular válido (10 a 15 dígitos).',
     !aceptaTerminos && 'Acepta los términos y la política de datos.',
   ].filter(Boolean);
+  const erroresContacto = {
+    nombre: nombreContacto.trim().length < 2 ? 'Escribe tu nombre para identificar la reserva.' : '',
+    telefono: (telefonoDigitos.length < 10 || telefonoDigitos.length > 15) ? 'Ingresa un celular válido (10 a 15 dígitos).' : '',
+    terminos: !aceptaTerminos ? 'Debes aceptar los términos y la política de datos.' : '',
+  };
 
   useEffect(() => {
     const overflowAnterior = document.body.style.overflow;
@@ -87,6 +93,14 @@ export default function ReservaModal({
 
   const cambiarNombre = (value) => { onClearError?.(); setNombreContacto(value); };
   const cambiarTelefono = (value) => { onClearError?.(); setTelefonoContacto(value); };
+  const confirmar = () => {
+    setIntentoConfirmar(true);
+    if (pendientesValidacion.length) {
+      requestAnimationFrame(() => document.querySelector('.rm-modal [aria-invalid="true"]')?.focus());
+      return;
+    }
+    onConfirmar({ nombreContacto, telefonoContacto, aceptaRecordatoriosWhatsapp: false, aceptaTerminos });
+  };
 
   return (
     <div className="rm-overlay" onClick={() => !reservando && onClose()}>
@@ -196,11 +210,13 @@ export default function ReservaModal({
               <div className="summary-row"><span className="summary-key">Fecha</span><span className="summary-val">{formatFechaCalendario(selectedFecha, { weekday: "long", day: "numeric", month: "long" })}</span></div>
               <div className="summary-row"><span className="summary-key">Hora</span><span className="summary-val">{selectedHora}</span></div>
               <div className="rm-contact-fields">
-                <label>Tu nombre
-                  <input className="form-input" autoComplete="name" placeholder="Nombre y apellido" value={nombreContacto} maxLength={120} onChange={(event) => cambiarNombre(event.target.value)} />
+                <label htmlFor="rm-nombre">Tu nombre
+                  <input id="rm-nombre" className={`form-input ${intentoConfirmar && erroresContacto.nombre ? 'rm-invalid' : ''}`} autoComplete="name" placeholder="Nombre y apellido" value={nombreContacto} maxLength={120} aria-invalid={intentoConfirmar && !!erroresContacto.nombre} aria-describedby="rm-nombre-error" onChange={(event) => cambiarNombre(event.target.value)} />
+                  {intentoConfirmar && erroresContacto.nombre && <small id="rm-nombre-error" className="rm-field-error" role="alert">{erroresContacto.nombre}</small>}
                 </label>
-                <label>Tu celular
-                  <input className="form-input" type="tel" inputMode="tel" autoComplete="tel" placeholder="+57 300 123 4567" value={telefonoContacto} maxLength={20} onChange={(event) => cambiarTelefono(event.target.value)} />
+                <label htmlFor="rm-celular">Tu celular <span className="rm-required">Obligatorio para identificar tu cita</span>
+                  <input id="rm-celular" className={`form-input ${intentoConfirmar && erroresContacto.telefono ? 'rm-invalid' : ''}`} type="tel" inputMode="tel" autoComplete="tel" placeholder="+57 300 123 4567" value={telefonoContacto} maxLength={20} aria-invalid={intentoConfirmar && !!erroresContacto.telefono} aria-describedby="rm-celular-error" onChange={(event) => cambiarTelefono(event.target.value)} />
+                  {intentoConfirmar && erroresContacto.telefono && <small id="rm-celular-error" className="rm-field-error" role="alert">{erroresContacto.telefono}</small>}
                 </label>
                 {usuario && <small>Esta cita se guardará en el historial de tu cuenta.</small>}
               </div>
@@ -214,10 +230,12 @@ export default function ReservaModal({
                 style={{ resize: "none", marginTop: 16 }}
               />
               <p className="rm-calendar-hint">Al confirmar podrás añadir la cita a Google Calendar para que te recuerde según la configuración de tu cuenta.</p>
-              <label className="legal-consent">
-                <input type="checkbox" checked={aceptaTerminos} onChange={(event) => { onClearError?.(); setAceptaTerminos(event.target.checked); }} />
+              <label className={`legal-consent ${intentoConfirmar && erroresContacto.terminos ? 'rm-legal-invalid' : ''}`}>
+                <input type="checkbox" aria-invalid={intentoConfirmar && !!erroresContacto.terminos} checked={aceptaTerminos} onChange={(event) => { onClearError?.(); setAceptaTerminos(event.target.checked); }} />
                 <span>Leí y acepto los <a href="/terminos" target="_blank" rel="noreferrer">Términos del servicio</a> y la <a href="/privacidad" target="_blank" rel="noreferrer">Política de tratamiento de datos</a>.</span>
               </label>
+              {intentoConfirmar && erroresContacto.terminos && <p className="rm-field-error rm-terms-error" role="alert">{erroresContacto.terminos}</p>}
+              <p className="rm-phone-purpose">Usamos el celular para asociar la reserva y contactarte sobre esta cita.</p>
               <div className="summary-total">
                 <span className="summary-total-label">Total</span>
                 <span className="summary-total-val">{formatPrecio(totalPrecio)}</span>
@@ -233,7 +251,7 @@ export default function ReservaModal({
             {step === 1 ? 'Siguiente: elegir barbero' : step === 2 ? 'Siguiente: elegir horario' : 'Siguiente: confirmar cita'}
           </button>}
           {step === 4 && (
-            <button type="button" className="btn-reservar" style={{ marginTop: 0 }} disabled={reservando || pendientesValidacion.length > 0} onClick={() => onConfirmar({ nombreContacto, telefonoContacto, aceptaRecordatoriosWhatsapp: false, aceptaTerminos })}>
+            <button type="button" className="btn-reservar" style={{ marginTop: 0 }} disabled={reservando} onClick={confirmar}>
               {reservando ? 'ENVIANDO RESERVA…' : 'CONFIRMAR CITA'}
             </button>
           )}
