@@ -157,6 +157,8 @@
   border-radius: 7px;
   transition: transform .18s ease, box-shadow .18s ease, background-color .18s ease, border-color .18s ease, color .18s ease;
 }
+.rp-layout.staff-theme .rp-walkin-toolbar { display: flex; justify-content: flex-end; padding: 10px clamp(16px,3vw,32px) 0; }
+.rp-layout.staff-theme .rp-btn-walkin { display: inline-flex; align-items: center; justify-content: center; gap: 7px; margin: 0; padding: 10px 16px; border-radius: 9px; white-space: nowrap; }
 .rp-layout.staff-theme .rp-btn-mini {
   width: 106px;
   min-height: 40px;
@@ -387,13 +389,11 @@
   .rp-layout.staff-theme .staff-tab-icon { font-size: 17px; line-height: 1; }
   .rp-layout.staff-theme .rp-badge { position: absolute; top: 1px; right: 7px; width: 17px; height: 17px; font-size: 9px; }
   .rp-layout.staff-theme .rp-btn-walkin {
-    position: fixed; right: 16px; bottom: calc(78px + env(safe-area-inset-bottom)); z-index: 101;
-    width: auto; min-width: 52px; height: 48px; min-height: 48px; margin: 0; padding: 0 16px;
-    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-    border-radius: 999px; box-shadow: 0 6px 18px rgba(18,70,110,.3);
-    font-size: 13px; line-height: 1; white-space: nowrap;
+    width: 100%; min-height: 44px; padding: 10px 14px; border-radius: 9px;
+    font-size: 12px; line-height: 1.2; white-space: normal;
   }
   .rp-layout.staff-theme .rp-walkin-label { display: inline; }
+  .rp-layout.staff-theme .rp-walkin-toolbar { position: static; padding: 8px 12px 0; }
   .rp-layout.staff-theme .rp-content { background: #f1f4f8; }
   .rp-layout.staff-theme .rp-modal-overlay { background: rgba(12, 24, 38, .64); }
   .rp-layout.staff-theme .rp-usuario-nombre { display: block; max-width: 48vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

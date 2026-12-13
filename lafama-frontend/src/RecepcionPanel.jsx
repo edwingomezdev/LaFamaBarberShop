@@ -404,8 +404,10 @@ export default function RecepcionPanel() {
         </button>
         <button className={`rp-tab ${tab === 'productos' ? 'active' : ''}`} onClick={() => setTab('productos')}><span className="staff-tab-icon" aria-hidden="true">🛍️</span><span>Productos</span></button>
         <button className={`rp-tab ${tab === 'caja' ? 'active' : ''}`} onClick={() => setTab('caja')}><span className="staff-tab-icon" aria-hidden="true">▣</span><span>Caja</span></button>
-        <button className="rp-btn-cobrar rp-btn-walkin" onClick={() => setShowWalkIn(true)} aria-label="Agendar cliente sin cita" title="Agendar cliente sin cita"><span aria-hidden="true">＋</span><span className="rp-walkin-label">Agendar sin cita</span></button>
       </nav>
+      <div className="rp-walkin-toolbar">
+        <button className="rp-btn-cobrar rp-btn-walkin" onClick={() => setShowWalkIn(true)} aria-label="Agendar cliente sin cita" title="Agendar cliente sin cita"><span aria-hidden="true">＋</span><span className="rp-walkin-label">Agendar sin cita</span></button>
+      </div>
 
       <main className="rp-content">
         {tab === 'agenda' && (
