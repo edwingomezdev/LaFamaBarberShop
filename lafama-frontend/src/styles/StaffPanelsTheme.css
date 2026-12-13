@@ -388,11 +388,12 @@
   .rp-layout.staff-theme .rp-badge { position: absolute; top: 1px; right: 7px; width: 17px; height: 17px; font-size: 9px; }
   .rp-layout.staff-theme .rp-btn-walkin {
     position: fixed; right: 16px; bottom: calc(78px + env(safe-area-inset-bottom)); z-index: 101;
-    width: 52px; height: 52px; min-height: 52px; margin: 0; padding: 0;
-    display: grid; place-items: center; border-radius: 50%; box-shadow: 0 6px 18px rgba(18,70,110,.3);
-    font-size: 26px; line-height: 1;
+    width: auto; min-width: 52px; height: 48px; min-height: 48px; margin: 0; padding: 0 16px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    border-radius: 999px; box-shadow: 0 6px 18px rgba(18,70,110,.3);
+    font-size: 13px; line-height: 1; white-space: nowrap;
   }
-  .rp-layout.staff-theme .rp-walkin-label { display: none; }
+  .rp-layout.staff-theme .rp-walkin-label { display: inline; }
   .rp-layout.staff-theme .rp-content { background: #f1f4f8; }
   .rp-layout.staff-theme .rp-modal-overlay { background: rgba(12, 24, 38, .64); }
   .rp-layout.staff-theme .rp-usuario-nombre { display: block; max-width: 48vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
