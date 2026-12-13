@@ -1,8 +1,12 @@
 require('dotenv/config')
 const { z } = require('zod')
 
+const hostedProduction = Boolean(process.env.RAILWAY_PUBLIC_DOMAIN || process.env.RAILWAY_ENVIRONMENT || process.env.RENDER)
+if (hostedProduction) process.env.NODE_ENV = 'production'
+const nodeEnvironmentDefault = process.env.NODE_ENV || 'development'
+
 const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  NODE_ENV: z.enum(['development', 'production', 'test']).default(nodeEnvironmentDefault),
   PORT: z.string().default('3000'),
   DATABASE_URL: z.string({ required_error: 'DATABASE_URL es requerida' }).min(1),
   JWT_SECRET: z.string({ required_error: 'JWT_SECRET es requerida' }).min(16, 'JWT_SECRET debe tener al menos 16 caracteres'),
@@ -25,6 +29,45 @@ const envSchema = z.object({
   VAPID_PUBLIC_KEY: z.string().optional(),
   VAPID_PRIVATE_KEY: z.string().optional(),
   VAPID_SUBJECT: z.string().default('mailto:danifergo5698@gmail.com'),
+}).superRefine((values, context) => {
+  if (values.NODE_ENV !== 'production') return
+
+  for (const name of ['JWT_SECRET', 'SESSION_SECRET']) {
+    if (values[name].length < 32) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: [name], message: 'En producción debe tener al menos 32 caracteres aleatorios' })
+    }
+  }
+  if (values.JWT_SECRET === values.SESSION_SECRET) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['SESSION_SECRET'], message: 'Usa un secreto distinto al de JWT_SECRET' })
+  }
+
+  const origins = values.CORS_ORIGIN.split(',').map((value) => value.trim()).filter(Boolean)
+  if (!origins.length) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['CORS_ORIGIN'], message: 'Configura al menos un origen HTTPS permitido' })
+  }
+  for (const origin of origins) {
+    try {
+      const parsed = new URL(origin)
+      if (parsed.protocol !== 'https:' || ['localhost', '127.0.0.1', '::1'].includes(parsed.hostname) || parsed.pathname !== '/' || parsed.search || parsed.hash) {
+        context.addIssue({ code: z.ZodIssueCode.custom, path: ['CORS_ORIGIN'], message: 'En producción usa solo orígenes HTTPS exactos, sin rutas locales' })
+      }
+    } catch {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ['CORS_ORIGIN'], message: 'Cada origen CORS debe ser una URL válida' })
+    }
+  }
+
+  if (Boolean(values.GOOGLE_CLIENT_ID) !== Boolean(values.GOOGLE_CLIENT_SECRET)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['GOOGLE_CLIENT_ID'], message: 'Configura GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET juntos' })
+  }
+  for (const name of ['GOOGLE_CALLBACK_URL', 'GOOGLE_CALENDAR_CALLBACK_URL', 'FRONTEND_URL']) {
+    const value = values[name]
+    if (!value) continue
+    try {
+      if (new URL(value).protocol !== 'https:') {
+        context.addIssue({ code: z.ZodIssueCode.custom, path: [name], message: 'En producción esta URL debe usar HTTPS' })
+      }
+    } catch { /* zod ya valida el formato */ }
+  }
 })
 
 const _parsed = envSchema.safeParse(process.env)
@@ -36,5 +79,7 @@ if (!_parsed.success) {
   console.error(`\n❌ Variables de entorno inválidas:\n${errors}\n`)
   process.exit(1)
 }
+
+if (!process.env.NODE_ENV) process.env.NODE_ENV = _parsed.data.NODE_ENV
 
 module.exports = _parsed.data

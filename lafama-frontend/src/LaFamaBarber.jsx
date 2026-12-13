@@ -1,19 +1,25 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { FaWhatsapp, FaInstagram, FaMapMarkerAlt, FaCut, FaCalendarAlt } from "react-icons/fa";
+import { FaWhatsapp, FaInstagram, FaMapMarkerAlt, FaCut, FaCalendarAlt, FaHome } from "react-icons/fa";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
 import ReservaModal from "./components/ReservaModal";
 import ReservationQr from "./components/ReservationQr";
-import { API } from "./services/api";
+import { API, AUTH_SESSION_MARKER } from "./services/api";
 import { formatFechaCalendario } from "./utils/fechaCalendario";
 
 const RITUAL_VIDEO_FALLBACKS = [
   new URL('./assets/videos/Barber_cutting_hair_cinematic_202607222004.mp4', import.meta.url).href,
   new URL('./assets/videos/Barberia_La_Fama_commercial_202607241700.mp4', import.meta.url).href,
 ];
+
+const formatoHoraComercial = (valor) => {
+  if (!valor || !/^\d{2}:\d{2}$/.test(valor)) return valor || '';
+  const [hora, minuto] = valor.split(':').map(Number);
+  return `${hora % 12 || 12}:${String(minuto).padStart(2, '0')} ${hora < 12 ? 'a. m.' : 'p. m.'}`;
+};
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -165,7 +171,7 @@ function ModalAuth({ onClose, onLogin }) {
       const r = await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: form.email, password: form.password }) });
       const data = await r.json();
       if (!r.ok) { setError(data.error || data.errores?.[0]?.mensaje || 'No se pudo iniciar sesión.'); }
-      else { localStorage.setItem('token', data.token); localStorage.setItem('usuario', JSON.stringify(data.usuario)); onLogin(data.usuario, data.token); onClose(); }
+      else { localStorage.setItem('token', AUTH_SESSION_MARKER); localStorage.setItem('usuario', JSON.stringify(data.usuario)); onLogin(data.usuario, AUTH_SESSION_MARKER); onClose(); }
     } catch { setError('Error de conexión con el servidor'); }
     setLoading(false);
   };
@@ -211,7 +217,7 @@ function ModalAuth({ onClose, onLogin }) {
         {error && <div className="alert">{error}</div>}
         {modo === 'registro' && <input className="form-input" placeholder="Nombre completo" value={form.nombre} onChange={e => setForm({ ...form, nombre: e.target.value })} />}
         <input className="form-input" placeholder="Email" type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} />
-        <input className="form-input" placeholder="Contraseña" type="password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} />
+        <input className="form-input" placeholder="Contraseña (mínimo 12 caracteres)" type="password" minLength="12" maxLength="72" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} />
         {modo === 'registro' && <>
           <input className="form-input" placeholder="Teléfono (opcional)" value={form.telefono} onChange={e => setForm({ ...form, telefono: e.target.value })} />
           <label className="legal-consent">
@@ -562,6 +568,10 @@ export default function App() {
   const [servicios, setServicios] = useState([]);
   const [barberos, setBarberos] = useState([]);
   const [promociones, setPromociones] = useState([]);
+  const [horarioNegocio, setHorarioNegocio] = useState({
+    laborables: { abierto: true, horaApertura: '09:00', horaCierre: '21:00' },
+    domingo: { abierto: true, horaApertura: '09:00', horaCierre: '16:00' },
+  });
   const [promocionActiva, setPromocionActiva] = useState(null);
   useEffect(() => {
     if (!promocionActiva) return undefined;
@@ -669,37 +679,50 @@ export default function App() {
   }, [token]);
 
   useEffect(() => {
-    // Leer el resultado OAuth desde el fragmento para que token y datos no viajen en requests ni Referer.
-    const params = new URLSearchParams(window.location.search);
+    // Google entrega una cookie HttpOnly; el fragmento solo indica éxito y no contiene JWT.
     const fragmentParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-    const googleToken = fragmentParams.get('token') || params.get('token');
-    const googleUsuario = fragmentParams.get('usuario') || params.get('usuario');
-    if (googleToken && googleUsuario) {
-      let usr;
-      try { usr = JSON.parse(googleUsuario); }
-      catch { usr = JSON.parse(decodeURIComponent(googleUsuario)); }
-      localStorage.setItem('token', googleToken);
+    const googleSuccess = fragmentParams.get('oauth') === 'success';
+    const restaurarUsuario = (usr) => {
+      if (!usr) return;
+      localStorage.setItem('token', AUTH_SESSION_MARKER);
       localStorage.setItem('usuario', JSON.stringify(usr));
-      // Consume el resultado del callback OAuth y actualiza la sesión de React.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setToken(googleToken);
+      setToken(AUTH_SESSION_MARKER);
       setUsuario(usr);
       const abrirReservaTrasLogin = sessionStorage.getItem('reservaTrasLogin') === '1';
       sessionStorage.removeItem('reservaTrasLogin');
       if (abrirReservaTrasLogin) setShowReservaModal(true);
-      window.history.replaceState({}, '', '/');
       sessionStorage.setItem('bienvenido', usr.nombre);
       if (usr.rol === 'ADMIN') navigate('/admin');
       else if (usr.rol === 'RECEPCION') navigate('/recepcion');
+    };
+
+    if (googleSuccess) {
+      window.history.replaceState({}, '', '/');
+      fetch(`${API}/auth/session`, { credentials: 'same-origin' })
+        .then(response => response.ok ? response.json() : Promise.reject(new Error('No se pudo validar la sesión de Google')))
+        .then(({ usuario: usr }) => restaurarUsuario(usr))
+        .catch(() => showToast('No se pudo validar el inicio de sesión con Google', 'error'));
     } else {
       const t = localStorage.getItem('token');
       const u = localStorage.getItem('usuario');
-      if (t && u) {
-        const usr = JSON.parse(u);
-        if (usr.rol !== 'ADMIN' && usr.rol !== 'RECEPCION') {
-          setToken(t);
-          setUsuario(usr);
-        }
+      if (t === AUTH_SESSION_MARKER && u) {
+        fetch(`${API}/auth/session`, { credentials: 'same-origin' }).then(async response => {
+          if (!response.ok) throw new Error('Sesión vencida');
+          const data = await response.json();
+          if (data.usuario?.rol === 'ADMIN' || data.usuario?.rol === 'RECEPCION') {
+            localStorage.removeItem('token');
+            localStorage.removeItem('usuario');
+            setToken('');
+            setUsuario(null);
+            return;
+          }
+          restaurarUsuario(data.usuario);
+        }).catch(() => {
+          localStorage.removeItem('token');
+          localStorage.removeItem('usuario');
+          setToken('');
+          setUsuario(null);
+        });
       }
       // Mostrar toast de bienvenida si viene de Google
       const nombre = sessionStorage.getItem('bienvenido');
@@ -708,10 +731,26 @@ export default function App() {
         sessionStorage.removeItem('bienvenido');
       }
     }
-    cargarServicios();
-    cargarBarberos();
+    const cargaCatalogos = window.setTimeout(() => {
+      cargarServicios();
+      cargarBarberos();
+    }, 0);
     fetch(`${API}/promociones`).then(r => r.ok ? r.json() : []).then(d => setPromociones(Array.isArray(d) ? d : [])).catch(() => setPromociones([]));
+    fetch(`${API}/configuracion/horarios`)
+      .then(response => response.ok ? response.json() : [])
+      .then(rows => {
+        if (!Array.isArray(rows)) return;
+        const byDay = new Map(rows.map(row => [row.diaSemana, row]));
+        setHorarioNegocio(current => ({
+          laborables: byDay.get(1) || current.laborables,
+          domingo: byDay.get(0) || current.domingo,
+        }));
+      })
+      .catch(error => console.error('No se pudo cargar el horario de la barbería:', error));
     // Señales que deja el Navbar cuando te trae de otra página (ej. /productos)
+    let vistaTimer;
+    let authTimer;
+    let reservaTimer;
     const scrollTarget = sessionStorage.getItem('scrollTarget');
     const targetVista = sessionStorage.getItem('targetVista');
     const openAuth = sessionStorage.getItem('openAuth');
@@ -721,17 +760,25 @@ export default function App() {
     }
     if (targetVista) {
       sessionStorage.removeItem('targetVista');
-      setVista(targetVista);
+      vistaTimer = window.setTimeout(() => setVista(targetVista), 0);
     }
     if (openAuth) {
       sessionStorage.removeItem('openAuth');
-      setShowAuth(true);
+      authTimer = window.setTimeout(() => setShowAuth(true), 0);
     }
-    if (params.get('reservar') === '1') {
-      setVista('home');
-      setShowReservaModal(true);
+    if (new URLSearchParams(window.location.search).get('reservar') === '1') {
+      reservaTimer = window.setTimeout(() => {
+        setVista('home');
+        setShowReservaModal(true);
+      }, 0);
       window.history.replaceState({}, '', '/');
     }
+    return () => {
+      window.clearTimeout(cargaCatalogos);
+      window.clearTimeout(vistaTimer);
+      window.clearTimeout(authTimer);
+      window.clearTimeout(reservaTimer);
+    };
   }, [navigate, cargarServicios, cargarBarberos]);
 
   useEffect(() => {
@@ -862,7 +909,7 @@ export default function App() {
     fetchSlotsDisponibles();
   }, [fetchSlotsDisponibles]);
 
-  const logout = () => { localStorage.removeItem('token'); localStorage.removeItem('usuario'); setUsuario(null); setToken(''); setMisCitas([]); setVista('home'); showToast('Sesión cerrada'); };
+  const logout = () => { fetch(`${API}/auth/logout`, { method: 'POST', credentials: 'same-origin' }).catch(() => {}); localStorage.removeItem('token'); localStorage.removeItem('usuario'); setUsuario(null); setToken(''); setMisCitas([]); setVista('home'); showToast('Sesión cerrada'); };
 
   const tickerText = '✦ LA FAMA BARBER ✦ ALL STARS ✦ MEDELLÍN ✦ EST. 2025 ✦ CORTES DE ÉLITE ✦ LA FAMA BARBER ✦ ALL STARS ✦ MEDELLÍN ✦ EST. 2025 ✦ CORTES DE ÉLITE ✦ ';
 
@@ -1025,20 +1072,25 @@ export default function App() {
           <div className="section-header">
             <span className="section-tag">Tu historial</span>
             <h2 className="section-title">MIS<br />CITAS</h2>
-            <button
-              type="button"
-              className="customer-theme-toggle"
-              onClick={() => setCustomerTheme(current => {
-                const next = current === 'dark' ? 'light' : 'dark';
-                localStorage.setItem('customer-theme', next);
-                return next;
-              })}
-              aria-label={`Cambiar a modo ${customerTheme === 'dark' ? 'claro' : 'oscuro'}`}
-              aria-pressed={customerTheme === 'light'}
-            >
-              <span aria-hidden="true">{customerTheme === 'dark' ? '☀' : '☾'}</span>
-              {customerTheme === 'dark' ? 'Modo claro' : 'Modo oscuro'}
-            </button>
+            <div className="customer-appointments-actions">
+              <button type="button" className="customer-home-button" onClick={() => { setVista('home'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
+                <FaHome aria-hidden="true" /> Volver al inicio
+              </button>
+              <button
+                type="button"
+                className="customer-theme-toggle"
+                onClick={() => setCustomerTheme(current => {
+                  const next = current === 'dark' ? 'light' : 'dark';
+                  localStorage.setItem('customer-theme', next);
+                  return next;
+                })}
+                aria-label={`Cambiar a modo ${customerTheme === 'dark' ? 'claro' : 'oscuro'}`}
+                aria-pressed={customerTheme === 'light'}
+              >
+                <span aria-hidden="true">{customerTheme === 'dark' ? '☀' : '☾'}</span>
+                {customerTheme === 'dark' ? 'Modo claro' : 'Modo oscuro'}
+              </button>
+            </div>
           </div>
 
           {miMembresia && (
@@ -1158,7 +1210,11 @@ export default function App() {
             <span className="direccion-icon">🕐</span>
             <div>
               <div className="direccion-label">Horario</div>
-              <div className="direccion-valor">Lun – Sáb · 9:00am – 9:00pm<br />Dom · 9:00am – 4:00pm</div>
+              <div className="direccion-valor">
+                {horarioNegocio.laborables.abierto ? `Lun – Sáb · ${formatoHoraComercial(horarioNegocio.laborables.horaApertura)} – ${formatoHoraComercial(horarioNegocio.laborables.horaCierre)}` : 'Lun – Sáb · Cerrado'}
+                <br />
+                {horarioNegocio.domingo.abierto ? `Dom · ${formatoHoraComercial(horarioNegocio.domingo.horaApertura)} – ${formatoHoraComercial(horarioNegocio.domingo.horaCierre)}` : 'Dom · Cerrado'}
+              </div>
             </div>
           </div>
 
@@ -1288,12 +1344,13 @@ export default function App() {
           <FaWhatsapp className="mab-icon" />
           <span className="mab-label">WhatsApp</span>
         </a>
-        <button type="button" className="mab-item mab-location" onClick={() => {
+        <button type="button" className={`mab-item ${vista === 'citas' ? 'mab-home' : 'mab-location'}`} onClick={() => {
           setVista('home');
-          setTimeout(() => document.getElementById('ubicacion')?.scrollIntoView({ behavior: 'smooth' }), 100);
+          if (vista === 'home') setTimeout(() => document.getElementById('ubicacion')?.scrollIntoView({ behavior: 'smooth' }), 100);
+          else window.scrollTo({ top: 0, behavior: 'smooth' });
         }}>
-          <FaMapMarkerAlt className="mab-icon" />
-          <span className="mab-label">Ubicación</span>
+          {vista === 'citas' ? <FaHome className="mab-icon" /> : <FaMapMarkerAlt className="mab-icon" />}
+          <span className="mab-label">{vista === 'citas' ? 'Inicio' : 'Ubicación'}</span>
         </button>
         <button className="mab-item mab-cta" onClick={abrirReserva}>
           <FaCut className="mab-icon" />

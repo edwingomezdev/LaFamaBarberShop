@@ -204,6 +204,8 @@
   /* ── MAIN SCREEN ── */
   .screen {
     min-height: 100vh;
+    min-height: 100dvh;
+    padding-bottom: env(safe-area-inset-bottom);
     display: flex;
     flex-direction: column;
   }
@@ -974,7 +976,17 @@
 .agenda-summary span + span { border-left: 1px solid rgba(255,255,255,0.12); padding-left: 22px; }
 .agenda-timeline { display: flex; flex-direction: column; gap: 8px; }
 .agenda-entry { display: grid; grid-template-columns: 68px minmax(0, 1fr); gap: 12px; align-items: stretch; }
-.agenda-entry-time { padding-top: 15px; text-align: right; font-family: 'Bebas Neue', sans-serif; font-size: 20px; letter-spacing: 1px; color: var(--blanco); }
+.agenda-entry-time { padding-top: 8px; text-align: right; font-family: 'Bebas Neue', sans-serif; font-size: 20px; letter-spacing: 1px; color: var(--blanco); }
+.agenda-time-label { display: block; }
+.agenda-slot-control { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 3px; margin-top: 5px; padding: 2px 0; border: 0; background: transparent; cursor: pointer; }
+.agenda-slot-control:disabled { opacity: .62; cursor: wait; }
+.agenda-slot-track { display: flex; align-items: center; width: 31px; height: 18px; padding: 2px; border-radius: 999px; background: #16834a; transition: background-color .18s ease; }
+.agenda-slot-track > span { width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0003; transition: transform .18s ease; }
+.agenda-slot-control.is-blocked .agenda-slot-track { justify-content: flex-end; background: #c0392b; }
+.agenda-slot-status { font: 600 8px/1.1 'Barlow Condensed', sans-serif; letter-spacing: .25px; text-transform: uppercase; color: #16834a; }
+.agenda-slot-control.is-blocked .agenda-slot-status { color: #c0392b; }
+.agenda-slot-control:focus-visible { outline: 2px solid #1769aa; outline-offset: 3px; border-radius: 4px; }
+.agenda-entry-blocked .agenda-entry-card { background: rgba(192,57,43,.055); border-left-color: #c0392b; }
 .agenda-entry-card { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 13px 16px; background: var(--negro2); border: 1px solid rgba(255,255,255,0.07); border-left: 3px solid var(--rojo); }
 .agenda-entry-free .agenda-entry-card { background: rgba(39,174,96,0.045); border-left-color: var(--verde-claro); }
 .agenda-entry-dot { flex: 0 0 8px; height: 8px; border-radius: 50%; background: var(--rojo); }

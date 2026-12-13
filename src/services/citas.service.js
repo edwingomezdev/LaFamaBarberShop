@@ -2,6 +2,7 @@ const prisma = require('../prisma')
 const { createError } = require('../middlewares/error.middleware')
 const availabilityEngine = require('../automation/availability/availability.engine')
 const ventasService = require('./ventas.service')
+const configuracionService = require('./configuracion.service')
 const bcrypt = require('bcryptjs')
 const crypto = require('crypto')
 const { maskPhoneForBarber } = require('../utils/phoneMask')
@@ -874,11 +875,14 @@ const obtenerAgendaBarbero = async ({ barberoId, fecha, servicioId }) => {
   }
   const fin = new Date(inicio.getTime() + 24 * 60 * 60 * 1000)
   const diaSemana = inicio.getUTCDay()
-  const [barbero, horarioGeneral, horarioPropio, descanso, citas] = await Promise.all([
+  const [barbero, horarioGeneral, horarioPropio, descanso, cierreBarberia, bloqueosHorario, configuracion, citas] = await Promise.all([
     prisma.barbero.findUnique({ where: { id: idBarbero }, select: { id: true, nombre: true, activo: true, aceptaNuevasCitas: true } }),
     prisma.horarioAtencion.findUnique({ where: { diaSemana } }),
     prisma.horarioBarbero.findUnique({ where: { barberoId_diaSemana: { barberoId: idBarbero, diaSemana } } }),
     prisma.diaDescanso.findFirst({ where: { barberoId: idBarbero, fecha: { gte: inicio, lt: fin } } }),
+    prisma.cierreBarberia.findUnique({ where: { fecha: inicio } }),
+    prisma.bloqueoHorarioBarbero.findMany({ where: { barberoId: idBarbero, fecha: inicio }, orderBy: { horaInicio: 'asc' } }),
+    prisma.configuracion.findUnique({ where: { id: 1 }, select: { barberosPuedenBloquearHorarios: true } }),
     prisma.cita.findMany({
       where: { barberoId: idBarbero, fecha: { gte: inicio, lt: fin }, estado: { in: ['PENDIENTE', 'CONFIRMADA', 'COMPLETADA', 'NO_ASISTIO'] } },
       include: CITA_INCLUDE_BARBERO,
@@ -930,6 +934,9 @@ const obtenerAgendaBarbero = async ({ barberoId, fecha, servicioId }) => {
       horaFin: descanso.horaFin || null,
       diaCompleto: !descanso.horaInicio || !descanso.horaFin,
     } : null,
+    bloqueosHorario,
+    barberosPuedenBloquearHorarios: Boolean(configuracion?.barberosPuedenBloquearHorarios),
+    cierreBarberia: cierreBarberia ? { cerrado: true, motivo: cierreBarberia.motivo || null } : { cerrado: false, motivo: null },
     servicio,
     horariosDisponibles,
     citas: citasConVenta,
@@ -984,6 +991,13 @@ const agendarWalkIn = async ({ barberoId, servicioIds, clienteNombre, clienteTel
   const servicios = await obtenerServiciosConComponentes(servicioIdsNumber)
   validarServiciosExistentes(servicioIdsNumber, servicios)
   await validarCompatibilidad(servicios)
+
+  const fechaBogota = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date())
+  if (await configuracionService.obtenerCierrePorFecha(fechaBogota)) {
+    throw createError(409, 'La barbería está cerrada en esta fecha; no se puede registrar una cita sin reserva')
+  }
 
   const cliente = await buscarOCrearClienteWalkIn({ nombre: clienteNombre, telefono: clienteTelefono })
 

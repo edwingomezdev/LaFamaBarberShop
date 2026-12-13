@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import Calendario from "../Calendario";
-import { getImageUrl } from "../../services/api";
+import { API, getImageUrl } from "../../services/api";
 import { formatFechaCalendario } from "../../utils/fechaCalendario";
 import "./ReservaModal.css";
 
 const formatPrecio = (p) => '$' + Number(p).toLocaleString('es-CO');
 
 const PASOS = ['Servicio', 'Barbero', 'Fecha y hora', 'Confirmar'];
+const fechaParaApi = (date) => date
+  ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  : '';
 const PREGUNTAS_ASISTENTE = {
   1: '¿Qué servicio quieres reservar?',
   2: '¿Con qué barbero quieres atenderte?',
@@ -62,6 +65,7 @@ export default function ReservaModal({
   const [telefonoContacto, setTelefonoContacto] = useState(usuario?.telefono || '');
   const [aceptaTerminos, setAceptaTerminos] = useState(false);
   const [intentoConfirmar, setIntentoConfirmar] = useState(false);
+  const [estadoCierreFecha, setEstadoCierreFecha] = useState(null);
   const telefonoDigitos = telefonoContacto.replace(/\D/g, '');
   const pendientesValidacion = [
     nombreContacto.trim().length < 2 && 'Escribe tu nombre.',
@@ -84,6 +88,21 @@ export default function ReservaModal({
       window.removeEventListener('keydown', cerrarConEscape);
     };
   }, [onClose, reservando]);
+
+  useEffect(() => {
+    if (!selectedFecha) return undefined;
+    const fecha = fechaParaApi(selectedFecha);
+    const controller = new AbortController();
+    fetch(`${API}/configuracion/cierres/fecha/${fecha}`, { signal: controller.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((data) => {
+        if (data) setEstadoCierreFecha({ fecha, cerrado: Boolean(data.cerrado) });
+      })
+      .catch((error) => {
+        if (error.name !== 'AbortError') console.error('No se pudo consultar el cierre de la barbería:', error);
+      });
+    return () => controller.abort();
+  }, [selectedFecha]);
 
   const puedeAvanzar = {
     1: selectedServicios.length > 0,
@@ -192,7 +211,9 @@ export default function ReservaModal({
                 {!selectedFecha && <p className="rm-empty">Elige una fecha en el calendario</p>}
                 {selectedFecha && loadingSlots && <p className="rm-empty" role="status">Buscando horarios disponibles…</p>}
                 {selectedFecha && !loadingSlots && slotsDisponibles.length === 0 && (
-                  <p className="rm-empty">No hay horarios disponibles ese día. Prueba con otra fecha.</p>
+                  <p className="rm-empty">{estadoCierreFecha?.fecha === fechaParaApi(selectedFecha) && estadoCierreFecha.cerrado
+                    ? 'La barbería estará cerrada en esta fecha. Elige otro día para reservar.'
+                    : 'No hay horarios disponibles ese día. Prueba con otra fecha.'}</p>
                 )}
                 {slotsDisponibles.map((t) => (
                   <button key={t} type="button" disabled={loadingSlots} className={`time-slot ${selectedHora === t ? "selected" : ""}`} onClick={() => { onClearError?.(); onSelectHora(t); }}>

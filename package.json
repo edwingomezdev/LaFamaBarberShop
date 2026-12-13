@@ -29,13 +29,13 @@
     "pino": "^9.6.0",
     "pino-pretty": "^13.0.0",
     "prisma": "^6.19.2",
-    "swagger-jsdoc": "^6.2.8",
-    "swagger-ui-express": "^5.0.1",
     "web-push": "^4.0.0",
     "zod": "^4.3.6"
   },
   "devDependencies": {
-    "nodemon": "3.1.11"
+    "nodemon": "3.1.11",
+    "swagger-jsdoc": "^6.2.8",
+    "swagger-ui-express": "^5.0.1"
   },
   "overrides": {
     "@prisma/config": {

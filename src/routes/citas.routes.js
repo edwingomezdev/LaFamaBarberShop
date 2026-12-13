@@ -1,5 +1,6 @@
 const express = require('express')
 const router = express.Router()
+const requestLimits = require('../middlewares/rateLimit.middleware')
 const {
   agendarCita,
   agendarCitaInvitado,
@@ -13,7 +14,7 @@ const {
   agendaDeHoy,
   walkIn
 } = require('../controllers/citas.controller')
-const { verificarToken, verificarBarberoToken, soloAdmin, permitirRoles } = require('../middlewares/auth.middleware')
+const { verificarToken, verificarBarberoToken, verificarTokenFlexible, soloAdmin, permitirRoles } = require('../middlewares/auth.middleware')
 const validate = require('../middlewares/validate.middleware')
 const { citaSchema, citaInvitadoSchema, estadoSchema, reprogramarCitaSchema, finalizarBarberoSchema, noAsistenciaSchema } = require('../validators/citas.validator')
 const prisma = require('../prisma')
@@ -23,16 +24,16 @@ const { maskPhoneForBarber } = require('../utils/phoneMask')
 
 // ── Rutas fijas primero (antes de /:id) ──
 
-router.post('/invitado', validate(citaInvitadoSchema), agendarCitaInvitado)
-router.post('/', verificarToken, validate(citaSchema), agendarCita)
+router.post('/invitado', requestLimits.booking, validate(citaInvitadoSchema), agendarCitaInvitado)
+router.post('/', requestLimits.booking, verificarToken, validate(citaSchema), agendarCita)
 router.get('/', verificarToken, soloAdmin, obtenerCitas)
 router.get('/mis-citas', verificarToken, misCitas)
 router.get('/activas', verificarToken, permitirRoles('ADMIN', 'RECEPCION'), async (_req, res, next) => {
   try { res.json(await citasService.listarActivasParaPersonal()) }
   catch (error) { next(error) }
 })
-router.get('/horas-ocupadas', horasOcupadas)
-router.get('/slots-disponibles', slotsDisponibles)
+router.get('/horas-ocupadas', requestLimits.publicAvailability, horasOcupadas)
+router.get('/slots-disponibles', requestLimits.publicAvailability, slotsDisponibles)
 router.get('/hoy', verificarToken, permitirRoles('ADMIN', 'RECEPCION'), agendaDeHoy)
 router.post('/walk-in', verificarToken, permitirRoles('ADMIN', 'RECEPCION'), walkIn)
 router.put('/:id/reprogramar', verificarToken, permitirRoles('CLIENTE', 'ADMIN', 'RECEPCION'), validate(reprogramarCitaSchema), async (req, res, next) => {
@@ -47,10 +48,12 @@ router.put('/:id/reprogramar', verificarToken, permitirRoles('CLIENTE', 'ADMIN',
   catch (error) { next(error) }
 })
 
-router.get('/barbero/:barberoId/agenda', verificarBarberoToken, async (req, res, next) => {
+router.get('/barbero/:barberoId/agenda', verificarTokenFlexible, async (req, res, next) => {
   try {
     const barberoId = Number(req.params.barberoId)
-    if (req.barbero.barberoId !== barberoId) {
+    const esBarberoPropio = req.barbero?.tipo === 'BARBERO' && Number(req.barbero.barberoId) === barberoId
+    const esPersonal = ['ADMIN', 'RECEPCION'].includes(req.usuario?.rol)
+    if (!esBarberoPropio && !esPersonal) {
       return res.status(403).json({ error: 'No puedes ver la agenda de otro barbero' })
     }
     res.json(await citasService.obtenerAgendaBarbero({

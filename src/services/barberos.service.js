@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs')
 const prisma = require('../prisma')
 const { createError } = require('../middlewares/error.middleware')
 const BARBERO_PUBLIC_SELECT = require('../utils/barberoPublicSelect')
+const availabilityEngine = require('../automation/availability/availability.engine')
 
 const PIN_REGEX = /^\d{4}$/
 
@@ -160,4 +161,59 @@ const actualizarHorariosBarbero = async (barberoId, horarios) => {
 const eliminarDiaDescanso = (id) =>
   prisma.diaDescanso.delete({ where: { id: Number(id) } })
 
-module.exports = { listar, obtener, crear, actualizar, eliminar, reordenar, listarDiasDescanso, crearDiaDescanso, eliminarDiaDescanso, listarHorariosBarbero, actualizarHorariosBarbero }
+const hoyBogota = () => new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(new Date())
+
+const inicioFecha = (fecha) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha || '')) throw createError(400, 'Indica una fecha válida')
+  const [year, month, day] = fecha.split('-').map(Number)
+  const inicio = new Date(Date.UTC(year, month - 1, day))
+  if (inicio.toISOString().slice(0, 10) !== fecha) throw createError(400, 'La fecha indicada no existe')
+  if (fecha < hoyBogota()) throw createError(400, 'Solo puedes bloquear horarios de hoy o de fechas futuras')
+  return inicio
+}
+
+const listarBloqueosHorario = async (barberoId, fecha) => {
+  const inicio = inicioFecha(fecha)
+  const config = await prisma.configuracion.findUnique({ where: { id: 1 }, select: { barberosPuedenBloquearHorarios: true } })
+  return {
+    habilitado: Boolean(config?.barberosPuedenBloquearHorarios),
+    bloqueos: await prisma.bloqueoHorarioBarbero.findMany({
+      where: { barberoId: Number(barberoId), fecha: inicio },
+      orderBy: { horaInicio: 'asc' },
+    }),
+  }
+}
+
+const crearBloqueoHorario = async (barberoId, { fecha, horaInicio, horaFin, motivo, servicioId }) => {
+  const inicio = inicioFecha(fecha)
+  const formatoHora = /^([01]\d|2[0-3]):[0-5]\d$/
+  if (!formatoHora.test(horaInicio || '') || !formatoHora.test(horaFin || '') || horaInicio >= horaFin) {
+    throw createError(400, 'Selecciona un intervalo de horas válido')
+  }
+  const barber = await prisma.barbero.findUnique({ where: { id: Number(barberoId) }, select: { id: true, activo: true } })
+  if (!barber?.activo) throw createError(404, 'Barbero no disponible')
+  const servicio = await prisma.servicio.findFirst({ where: { id: Number(servicioId), activo: true }, select: { id: true, duracion: true } })
+  const duracion = Number(horaFin.slice(0, 2)) * 60 + Number(horaFin.slice(3))
+    - Number(horaInicio.slice(0, 2)) * 60 - Number(horaInicio.slice(3))
+  if (!servicio || servicio.duracion !== duracion) throw createError(400, 'El bloqueo debe corresponder a la duración del servicio seleccionado')
+  const slots = await availabilityEngine.getAvailableSlots(Number(barberoId), fecha, duracion, { stepMinutes: 15 })
+  if (!slots.includes(horaInicio)) throw createError(409, 'Ese espacio ya no está libre o queda fuera de tu horario')
+  const traslape = await prisma.bloqueoHorarioBarbero.findFirst({
+    where: { barberoId: Number(barberoId), fecha: inicio, horaInicio: { lt: horaFin }, horaFin: { gt: horaInicio } },
+    select: { id: true },
+  })
+  if (traslape) throw createError(409, 'Ese intervalo ya tiene un bloqueo')
+  return prisma.bloqueoHorarioBarbero.create({
+    data: { barberoId: Number(barberoId), fecha: inicio, horaInicio, horaFin, motivo: motivo?.trim() || null },
+  })
+}
+
+const eliminarBloqueoHorario = async (id) => {
+  const result = await prisma.bloqueoHorarioBarbero.deleteMany({ where: { id: Number(id) } })
+  if (!result.count) throw createError(404, 'No se encontró ese bloqueo')
+  return { eliminado: true }
+}
+
+module.exports = { listar, obtener, crear, actualizar, eliminar, reordenar, listarDiasDescanso, crearDiaDescanso, eliminarDiaDescanso, listarHorariosBarbero, actualizarHorariosBarbero, listarBloqueosHorario, crearBloqueoHorario, eliminarBloqueoHorario }

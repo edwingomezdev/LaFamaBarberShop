@@ -79,6 +79,11 @@ export default function Navbar({ usuario, miMembresia, onMisCitas, onLogout, onE
     <nav className="nav">
       <div className="nav-logo" onClick={() => goHomeAndScroll(null)}>LA <span>FAMA</span> BARBER</div>
 
+      {usuario && <div className="nav-user-chip" title={usuario.nombre} aria-label={`Sesión iniciada como ${usuario.nombre}`}>
+        <span className="nav-user-chip-avatar">{usuario.nombre?.trim()?.charAt(0).toUpperCase()}</span>
+        <span className="nav-user-chip-name">{usuario.nombre?.trim()?.split(/\s+/)[0]}</span>
+      </div>}
+
       <button className="nav-toggle" onClick={() => setMenuOpen(o => !o)} aria-label="Abrir menú">
         {menuOpen ? "✕" : "☰"}
       </button>

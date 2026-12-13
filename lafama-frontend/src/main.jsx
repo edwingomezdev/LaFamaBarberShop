@@ -6,6 +6,7 @@
 import { StrictMode, Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { AUTH_SESSION_MARKER } from './services/api.js';
 
 // ── CSS global (importar aquí, no dentro de los componentes) ──────────────────
 import './styles/global.css';
@@ -28,6 +29,18 @@ const PublicProducts = lazy(() => import('./PublicProducts.jsx'));
 const PublicMembresias = lazy(() => import('./PublicMembresias.jsx'));
 const LegalPages = lazy(() => import('./LegalPages.jsx'));
 const StaffAppHome = lazy(() => import('./StaffAppHome.jsx'));
+
+// Descartar JWT persistidos por versiones anteriores. Las claves de sesión
+// nuevas solo contienen un marcador no secreto; el JWT vive en cookie HttpOnly.
+const storedTokenKeys = ['token', 'admin_token', 'recepcion_token', 'barber_token'];
+const hadLegacyToken = storedTokenKeys.some((key) => {
+  const value = localStorage.getItem(key);
+  return value && value !== AUTH_SESSION_MARKER;
+});
+if (hadLegacyToken) {
+  storedTokenKeys.forEach((key) => localStorage.removeItem(key));
+  ['usuario', 'admin_user', 'recepcion_usuario', 'barbero'].forEach((key) => localStorage.removeItem(key));
+}
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {

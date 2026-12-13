@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { API } from "./services/api";
+import { API, AUTH_SESSION_MARKER } from "./services/api";
 import { formatFechaCalendario } from "./utils/fechaCalendario";
 
 const getToken = () => localStorage.getItem("admin_token");
@@ -15,9 +15,12 @@ const fechaBogota = (daysFromToday = 0) => {
   }).format(new Date()).split('-').map(Number);
   return new Date(Date.UTC(year, month - 1, day + daysFromToday)).toISOString().slice(0, 10);
 };
+const fechaCierreLegible = (fecha) => new Intl.DateTimeFormat('es-CO', {
+  timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+}).format(new Date(fecha));
 const PANEL_CONFIG = {
   admin: { name: "Administrativo", roles: ["ADMIN"], initialPage: "dashboard", pages: null },
-  recepcion: { name: "Recepción", roles: ["ADMIN", "RECEPCION"], initialPage: "citas", pages: ["citas"] },
+  recepcion: { name: "Recepción", roles: ["ADMIN", "RECEPCION"], initialPage: "citas", pages: ["citas", "horarios"] },
   productos: { name: "Inventario", roles: ["ADMIN", "PRODUCTOS"], initialPage: "productos", pages: ["productos"] },
 };
 
@@ -348,6 +351,36 @@ const styles = `
     cursor: pointer;
     transition: background 0.2s;
     font-weight: 600;
+  }
+
+  .horarios-acciones { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 18px; }
+  .horarios-filtros { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); align-items: end; gap: 12px; margin-bottom: 16px; }
+  .horarios-filtros .field-label { width: 100%; min-width: 0; margin: 0; }
+  .horarios-acciones .horario-slot-btn,
+  .horario-bloqueado-item .horario-habilitar-btn {
+    min-height: 42px; padding: 9px 14px; border: 1px solid rgba(192,57,43,.75);
+    border-radius: 8px; background: rgba(192,57,43,.12); color: var(--blanco);
+    font: 600 12px 'Barlow Condensed', sans-serif; letter-spacing: 1.1px;
+    text-transform: uppercase; cursor: pointer; transition: background .18s ease, border-color .18s ease, transform .18s ease;
+  }
+  .horarios-acciones .horario-slot-btn:hover:not(:disabled),
+  .horario-bloqueado-item .horario-habilitar-btn:hover:not(:disabled) {
+    background: var(--rojo); border-color: var(--rojo-vivo); transform: translateY(-1px);
+  }
+  .horarios-acciones .horario-slot-btn:disabled,
+  .horario-bloqueado-item .horario-habilitar-btn:disabled { cursor: wait; opacity: .62; }
+  .horario-bloqueado-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    padding: 12px 14px; border: 1px solid rgba(192,57,43,.45); border-radius: 9px;
+    background: rgba(192,57,43,.1); color: var(--blanco);
+  }
+  .horarios-bloqueados-titulo { margin: 14px 0 8px; color: var(--blanco); font: 600 13px 'Barlow Condensed', sans-serif; letter-spacing: 1.2px; text-transform: uppercase; }
+  .horarios-sin-bloqueos { color: var(--gris); font-size: 13px; }
+  .horario-bloqueado-item .horario-estado { color: #ff8b80; font-size: 13px; }
+  @media (max-width: 520px) {
+    .horario-bloqueado-item { align-items: stretch; flex-direction: column; }
+    .horario-bloqueado-item .horario-habilitar-btn { width: 100%; }
+    .horarios-acciones .horario-slot-btn { flex: 1 1 130px; }
   }
 
   .btn-primary:hover { background: var(--rojo-vivo); }
@@ -856,12 +889,13 @@ function LoginPage({ onLogin, allowedRoles = ["ADMIN"], panelName = "Administrat
         body: JSON.stringify({ email, password })
       });
       if (!allowedRoles.includes(data.usuario.rol)) {
+        fetch(`${API}/auth/logout`, { method: "POST", credentials: "same-origin" }).catch(() => {});
         setError(`Acceso denegado. Se requiere permiso para ${panelName.toLowerCase()}.`);
         setLoading(false); return;
       }
       /*  localStorage.setItem("token", data.token);
        localStorage.setItem("user", JSON.stringify(data.usuario)); */
-      localStorage.setItem('admin_token', data.token);
+      localStorage.setItem('admin_token', AUTH_SESSION_MARKER);
       localStorage.setItem('admin_user', JSON.stringify(data.usuario));
       onLogin(data.usuario);
     } catch (e) {
@@ -2866,8 +2900,8 @@ function PersonalPanel() {
     if (!/^\S+@\S+\.\S+$/.test(email)) {
       setError("Ingresa un email válido"); return;
     }
-    if (form.password && form.password.length < 6) {
-      setError("La contraseña debe tener al menos 6 caracteres"); return;
+    if (form.password && form.password.length < 12) {
+      setError("La contraseña debe tener al menos 12 caracteres"); return;
     }
     setError(""); setLoading(true);
     try {
@@ -2943,7 +2977,7 @@ function PersonalPanel() {
             <label className="field-label">Teléfono (opcional)</label>
             <input className="input" value={form.telefono} onChange={e => setForm(p => ({ ...p, telefono: e.target.value }))} placeholder="300 000 0000" />
             <label className="field-label">{editing ? "Nueva contraseña (dejar vacío para no cambiarla)" : "Contraseña temporal"}</label>
-            <input className="input" type="password" minLength="6" value={form.password} onChange={e => setForm(p => ({ ...p, password: e.target.value }))} placeholder={editing ? "••••••••" : "Mínimo 6 caracteres"} />
+            <input className="input" type="password" minLength="12" maxLength="72" value={form.password} onChange={e => setForm(p => ({ ...p, password: e.target.value }))} placeholder={editing ? "••••••••••••" : "Mínimo 12 caracteres"} />
             <label className="field-label">Panel asignado</label>
             <select className="input" value={form.rol} onChange={e => setForm(p => ({ ...p, rol: e.target.value }))}>
               <option value="ADMIN">Administrador — acceso completo</option>
@@ -2967,10 +3001,14 @@ function PersonalPanel() {
  
 // ── CONFIGURACIÓN ──
 function ConfiguracionPanel() {
-  const [config, setConfig] = useState({ mostrarProductos: true, mostrarMembresias: true });
+  const [config, setConfig] = useState({ mostrarProductos: true, mostrarMembresias: true, barberosPuedenBloquearHorarios: false });
   const [calendar, setCalendar] = useState(null);
   const [calendarLoading, setCalendarLoading] = useState(false);
   const [horarios, setHorarios] = useState([]);
+  const [cierres, setCierres] = useState([]);
+  const [fechaCierre, setFechaCierre] = useState(() => fechaBogota());
+  const [motivoCierre, setMotivoCierre] = useState('');
+  const [savingCierre, setSavingCierre] = useState(false);
   const [savingHours, setSavingHours] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -2989,22 +3027,60 @@ function ConfiguracionPanel() {
     catch (error) { console.error('No se pudo consultar Google Calendar:', error); }
   };
   const loadHours = async () => {
-    try { setHorarios(await apiFetch('/configuracion/horarios')); }
+    try {
+      const rows = await apiFetch('/configuracion/horarios');
+      const byDay = new Map((Array.isArray(rows) ? rows : []).map((row) => [row.diaSemana, row]));
+      const laborables = byDay.get(1) || { abierto: true, horaApertura: '09:00', horaCierre: '21:00' };
+      const domingo = byDay.get(0) || { abierto: true, horaApertura: '09:00', horaCierre: '16:00' };
+      setHorarios([
+        { grupo: 'laborables', dias: [1, 2, 3, 4, 5, 6], ...laborables },
+        { grupo: 'domingo', dias: [0], ...domingo },
+      ]);
+    }
     catch (error) { console.error('No se pudieron cargar los horarios:', error); }
+  };
+  const loadCierres = async () => {
+    try { setCierres(await apiFetch('/configuracion/cierres')); }
+    catch (error) { console.error('No se pudieron cargar los cierres programados:', error); }
   };
 
   useEffect(() => {
     // Sincroniza al abrir el panel la configuración, calendario y horarios remotos.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    load(); loadCalendar(); loadHours();
+    load(); loadCalendar(); loadHours(); loadCierres();
   }, []);
 
-  const updateHour = (day, changes) => setHorarios((current) => current.map((item) => item.diaSemana === day ? { ...item, ...changes } : item));
+  const updateHour = (grupo, changes) => setHorarios((current) => current.map((item) => item.grupo === grupo ? { ...item, ...changes } : item));
   const saveHours = async () => {
     setSavingHours(true);
-    try { setHorarios(await apiFetch('/configuracion/horarios', { method: 'PUT', body: JSON.stringify(horarios) })); alert('Horarios guardados. La disponibilidad se actualiza para nuevas reservas.'); }
+    try {
+      const horariosGuardar = horarios.flatMap(({ dias, abierto, horaApertura, horaCierre }) => dias.map((diaSemana) => ({ diaSemana, abierto, horaApertura, horaCierre })));
+      await apiFetch('/configuracion/horarios', { method: 'PUT', body: JSON.stringify(horariosGuardar) });
+      alert('Horarios guardados. Lunes a sábado comparten el mismo horario; domingo se configura por separado.');
+    }
     catch (error) { alert(error.error || 'No se pudieron guardar los horarios.'); }
     finally { setSavingHours(false); }
+  };
+  const agregarCierre = async () => {
+    if (!fechaCierre) return;
+    setSavingCierre(true);
+    try {
+      await apiFetch('/configuracion/cierres', {
+        method: 'POST',
+        body: JSON.stringify({ fecha: fechaCierre, motivo: motivoCierre }),
+      });
+      setMotivoCierre('');
+      await loadCierres();
+    } catch (error) {
+      alert(error.error || 'No se pudo marcar la fecha como cerrada.');
+    } finally { setSavingCierre(false); }
+  };
+  const quitarCierre = async (cierre) => {
+    if (!window.confirm(`¿Quitar el cierre del ${fechaCierreLegible(cierre.fecha)}?`)) return;
+    try {
+      await apiFetch(`/configuracion/cierres/${cierre.id}`, { method: 'DELETE' });
+      await loadCierres();
+    } catch (error) { alert(error.error || 'No se pudo quitar el cierre.'); }
   };
 
   const connectCalendar = async () => {
@@ -3044,16 +3120,34 @@ function ConfiguracionPanel() {
       </div>
       <ConfiguracionSwitch campo="mostrarProductos" titulo="Tienda de productos" desc="Si lo apagas, se oculta el link 'Productos' del menú y la página /productos redirige al inicio." config={config} saving={saving} onToggle={toggle} />
       <ConfiguracionSwitch campo="mostrarMembresias" titulo="Membresías" desc="Si lo apagas, se oculta el link 'Membresías' del menú y la página /membresias redirige al inicio." config={config} saving={saving} onToggle={toggle} />
+      <ConfiguracionSwitch campo="barberosPuedenBloquearHorarios" titulo="Autonomía para bloquear turnos" desc="Permite a cada barbero bloquear espacios libres de su propia agenda. Admin y recepción conservan el control aunque esta opción esté apagada." config={config} saving={saving} onToggle={toggle} />
       <div style={{ background: 'var(--negro2)', border: '1px solid rgba(255,255,255,0.08)', padding: 24, marginTop: 24 }}>
-        <div style={{ fontFamily: "'Barlow Condensed', sans-serif", fontSize: 18, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>Horario semanal de reservas</div>
-        <p style={{ color: 'var(--gris)', fontSize: 13, marginBottom: 16 }}>Estos horarios controlan los espacios disponibles para las reservas de la página web.</p>
-        {horarios.map((item) => <div key={item.diaSemana} style={{ display: 'grid', gridTemplateColumns: 'minmax(100px,1fr) auto auto auto', alignItems: 'center', gap: 12, padding: '10px 0', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-          <span>{['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'][item.diaSemana]}</span>
-          <label style={{ color: 'var(--gris)', fontSize: 12 }}><input type="checkbox" checked={item.abierto} onChange={(event) => updateHour(item.diaSemana, { abierto: event.target.checked })} /> Abierto</label>
-          <input aria-label={`Apertura ${item.diaSemana}`} type="time" disabled={!item.abierto} value={item.horaApertura} onChange={(event) => updateHour(item.diaSemana, { horaApertura: event.target.value })} />
-          <input aria-label={`Cierre ${item.diaSemana}`} type="time" disabled={!item.abierto} value={item.horaCierre} onChange={(event) => updateHour(item.diaSemana, { horaCierre: event.target.value })} />
+        <div style={{ fontFamily: "'Barlow Condensed', sans-serif", fontSize: 18, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>Horario de la barbería</div>
+        <p style={{ color: 'var(--gris)', fontSize: 13, marginBottom: 16 }}>Configura un horario compartido de lunes a sábado y otro independiente para el domingo. Estos horarios controlan la disponibilidad de nuevas reservas y se muestran en la página principal.</p>
+        {horarios.map((item) => <div key={item.grupo} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', alignItems: 'center', gap: 12, padding: '12px 0', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+          <strong>{item.grupo === 'laborables' ? 'Lunes a sábado' : 'Domingo'}</strong>
+          <label style={{ color: 'var(--gris)', fontSize: 12 }}><input type="checkbox" checked={item.abierto} onChange={(event) => updateHour(item.grupo, { abierto: event.target.checked })} /> Abierto</label>
+          <div style={{ gridColumn: '1 / -1', display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
+            <label style={{ color: 'var(--gris)', fontSize: 11 }}>Abre<input aria-label={`Hora de apertura ${item.grupo}`} type="time" disabled={!item.abierto} value={item.horaApertura} onChange={(event) => updateHour(item.grupo, { horaApertura: event.target.value })} /></label>
+            <label style={{ color: 'var(--gris)', fontSize: 11 }}>Cierra<input aria-label={`Hora de cierre ${item.grupo}`} type="time" disabled={!item.abierto} value={item.horaCierre} onChange={(event) => updateHour(item.grupo, { horaCierre: event.target.value })} /></label>
+          </div>
         </div>)}
-        <button className="btn-primary" disabled={savingHours || horarios.length !== 7} onClick={saveHours} style={{ marginTop: 18 }}>{savingHours ? 'GUARDANDO…' : 'GUARDAR HORARIOS'}</button>
+        <button className="btn-primary" disabled={savingHours || horarios.length !== 2} onClick={saveHours} style={{ marginTop: 18 }}>{savingHours ? 'GUARDANDO…' : 'GUARDAR HORARIOS'}</button>
+      </div>
+      <div style={{ background: 'var(--negro2)', border: '1px solid rgba(192,57,43,0.38)', padding: 24, marginTop: 24, borderRadius: 10 }}>
+        <div style={{ fontFamily: "'Barlow Condensed', sans-serif", fontSize: 18, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>📅 Cierres puntuales</div>
+        <p style={{ color: 'var(--gris)', fontSize: 13, marginBottom: 16 }}>Marca festivos, fechas especiales o cualquier día sin servicio. No se ofrecerán citas para esa fecha y el calendario del barbero la mostrará como cerrada.</p>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))', alignItems: 'end', gap: 12 }}>
+          <label style={{ color: 'var(--gris)', fontSize: 11 }}>Fecha cerrada<input type="date" min={fechaBogota()} value={fechaCierre} onChange={(event) => setFechaCierre(event.target.value)} /></label>
+          <label style={{ color: 'var(--gris)', fontSize: 11 }}>Motivo (opcional)<input type="text" maxLength={160} value={motivoCierre} onChange={(event) => setMotivoCierre(event.target.value)} placeholder="Ej. Navidad" /></label>
+          <button className="btn-primary" disabled={savingCierre || !fechaCierre} onClick={agregarCierre}>{savingCierre ? 'GUARDANDO…' : 'MARCAR CERRADO'}</button>
+        </div>
+        <div style={{ marginTop: 18, display: 'grid', gap: 8 }}>
+          {cierres.length === 0 ? <p style={{ color: 'var(--gris)', fontSize: 12 }}>No hay cierres puntuales programados.</p> : cierres.map((cierre) => <div key={cierre.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '12px 14px', background: 'rgba(192,57,43,0.08)', border: '1px solid rgba(192,57,43,0.24)', borderRadius: 8 }}>
+            <div><strong style={{ textTransform: 'capitalize' }}>{fechaCierreLegible(cierre.fecha)}</strong>{cierre.motivo && <span style={{ color: 'var(--gris)', marginLeft: 10 }}>{cierre.motivo}</span>}</div>
+            <button type="button" className="btn-action" onClick={() => quitarCierre(cierre)}>Quitar cierre</button>
+          </div>)}
+        </div>
       </div>
       <div style={{ background: 'var(--negro2)', border: '1px solid rgba(212,168,67,0.22)', padding: 24, marginTop: 24 }}>
         <div style={{ fontFamily: "'Barlow Condensed', sans-serif", fontSize: 18, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}>Google Calendar de la barbería</div>
@@ -3063,6 +3157,95 @@ function ConfiguracionPanel() {
       </div>
     </div>
   );
+}
+
+function GestionBloqueosPanel() {
+  const [barberos, setBarberos] = useState([]);
+  const [servicios, setServicios] = useState([]);
+  const [barberoId, setBarberoId] = useState('');
+  const [servicioId, setServicioId] = useState('');
+  const [fecha, setFecha] = useState(() => fechaBogota());
+  const [agenda, setAgenda] = useState(null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState('');
+  const [cargando, setCargando] = useState(true);
+
+  useEffect(() => {
+    let activo = true;
+    Promise.all([apiFetch('/barberos'), apiFetch('/servicios')]).then(([listaBarberos, listaServicios]) => {
+      if (!activo) return;
+      setBarberos(listaBarberos);
+      setServicios(listaServicios);
+      setBarberoId(String(listaBarberos[0]?.id || ''));
+      setServicioId(String(listaServicios[0]?.id || ''));
+    }).catch((e) => setError(e.error || 'No se pudieron cargar barberos y servicios.'))
+      .finally(() => { if (activo) setCargando(false); });
+    return () => { activo = false; };
+  }, []);
+
+  const cargarAgenda = useCallback(async () => {
+    if (!barberoId || !fecha) return;
+    setError('');
+    try {
+      const params = new URLSearchParams({ fecha });
+      if (servicioId) params.set('servicioId', servicioId);
+      setAgenda(await apiFetch(`/citas/barbero/${barberoId}/agenda?${params}`));
+    } catch (e) {
+      setAgenda(null);
+      setError(e.error || 'No se pudo consultar esa agenda.');
+    }
+  }, [barberoId, fecha, servicioId]);
+
+  useEffect(() => {
+    // Reactiva la consulta cuando cambia el barbero, la fecha o el servicio.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    cargarAgenda();
+  }, [cargarAgenda]);
+
+  const bloquear = async (horaInicio) => {
+    const servicio = servicios.find((item) => String(item.id) === servicioId);
+    if (!servicio) return;
+    const [h, m] = horaInicio.split(':').map(Number);
+    const finMinutos = h * 60 + m + Number(servicio.duracion);
+    const horaFin = `${String(Math.floor(finMinutos / 60)).padStart(2, '0')}:${String(finMinutos % 60).padStart(2, '0')}`;
+    setSaving(horaInicio);
+    try {
+      await apiFetch(`/barberos/${barberoId}/bloqueos-horario`, { method: 'POST', body: JSON.stringify({ fecha, horaInicio, horaFin, servicioId: servicio.id }) });
+      await cargarAgenda();
+    } catch (e) { setError(e.error || 'No se pudo bloquear el espacio.'); }
+    finally { setSaving(''); }
+  };
+
+  const quitar = async (id) => {
+    setSaving(String(id));
+    try {
+      await apiFetch(`/barberos/bloqueos-horario/${id}`, { method: 'DELETE' });
+      await cargarAgenda();
+    } catch (e) { setError(e.error || 'No se pudo habilitar el espacio.'); }
+    finally { setSaving(''); }
+  };
+
+  if (cargando) return <div className="loading"><div className="spinner" />Cargando agendas...</div>;
+  return <div>
+    <div className="section-header"><div><div className="section-title">Disponibilidad de barberos</div><p style={{ color: 'var(--gris)', fontSize: 13, lineHeight: 1.6, marginTop: 5 }}>Elige un barbero, una fecha y la duración. Cada botón bloquea ese turno libre durante el tiempo seleccionado (por ejemplo, 14:15 por 40 min). Las citas reservadas no se modifican; puedes revertir un bloqueo desde la lista inferior.</p></div></div>
+    <div className="horarios-filtros">
+      <label className="field-label">Barbero<select className="input" value={barberoId} onChange={(e) => setBarberoId(e.target.value)}>{barberos.map((b) => <option key={b.id} value={b.id}>{b.nombre}</option>)}</select></label>
+      <label className="field-label">Fecha<input className="input" type="date" min={fechaBogota()} value={fecha} onChange={(e) => setFecha(e.target.value)} /></label>
+      <label className="field-label">Duración del espacio<select className="input" value={servicioId} onChange={(e) => setServicioId(e.target.value)}>{servicios.map((s) => <option key={s.id} value={s.id}>{s.nombre} · {s.duracion} min</option>)}</select></label>
+    </div>
+    {error && <div className="agenda-alert" role="alert" style={{ marginBottom: 14 }}>{error}</div>}
+    {agenda && <>
+      <div className="horarios-acciones">
+        {agenda.horariosDisponibles?.map((hora) => <button type="button" key={hora} className="horario-slot-btn" disabled={Boolean(saving)} onClick={() => bloquear(hora)}>{saving === hora ? 'Guardando…' : `Bloquear ${hora}`}</button>)}
+        {(!agenda.horariosDisponibles || agenda.horariosDisponibles.length === 0) && <span style={{ color: 'var(--gris)' }}>No hay turnos libres para ese servicio y fecha.</span>}
+      </div>
+      <div className="horarios-bloqueados-titulo">Turnos bloqueados</div>
+      <div style={{ display: 'grid', gap: 8 }}>
+        {(agenda.bloqueosHorario || []).map((b) => <div className="horario-bloqueado-item" key={b.id}><span className="horario-estado">{b.horaInicio}–{b.horaFin} · Bloqueado</span><button type="button" className="horario-habilitar-btn" disabled={Boolean(saving)} onClick={() => quitar(b.id)}>{saving === String(b.id) ? 'Guardando…' : 'Habilitar espacio'}</button></div>)}
+        {(!agenda.bloqueosHorario || agenda.bloqueosHorario.length === 0) && <span className="horarios-sin-bloqueos">No hay turnos bloqueados para esta fecha.</span>}
+      </div>
+    </>}
+  </div>;
 }
 
 function ConfiguracionSwitch({ campo, titulo, desc, config, saving, onToggle }) {
@@ -3211,6 +3394,7 @@ export default function AdminPanel({ panel = "admin" }) {
 
   const logout = () => {
     setSessionToast({ msg: 'Sesión cerrada' });
+    fetch(`${API}/auth/logout`, { method: 'POST', credentials: 'same-origin' }).catch(() => {});
     localStorage.removeItem("admin_token");
     localStorage.removeItem("admin_user");
     setTimeout(() => setUser(null), 700);
@@ -3228,6 +3412,7 @@ export default function AdminPanel({ panel = "admin" }) {
   const allNavItems = [
     { id: "dashboard", icon: "📊", label: "Dashboard" },
     { id: "citas", icon: "📅", label: "Citas" },
+    { id: "horarios", icon: "◷", label: "Horarios" },
     { id: "servicios", icon: "✂", label: "Servicios" },
     { id: "estilos", icon: "Est", label: "Estilos" },
     { id: "barberos", icon: "💈", label: "Barberos" },
@@ -3323,6 +3508,7 @@ export default function AdminPanel({ panel = "admin" }) {
               <>
                 {page === "dashboard" && <Dashboard citas={citas} servicios={servicios} barberos={barberos} />}
                 {page === "citas" && <CitasPanel citas={citas} onRefresh={loadData} />}
+                {page === "horarios" && <GestionBloqueosPanel />}
                 {page === "servicios" && <ServiciosPanel servicios={servicios} onRefresh={loadData} />}
                 {page === "estilos" && <EstilosCortesPanel estilos={estilos} onRefresh={loadData} />}
                 {page === "barberos" && <BarberosPanel barberos={barberos} onRefresh={loadData} />}

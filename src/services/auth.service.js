@@ -9,7 +9,7 @@ const registro = async ({ nombre, email, password, telefono, aceptaPoliticaDatos
   const existe = await prisma.usuario.findUnique({ where: { email } })
   if (existe) throw createError(400, 'El email ya está registrado')
 
-  const passwordHash = await bcrypt.hash(password, 10)
+  const passwordHash = await bcrypt.hash(password, 12)
   const usuario = await prisma.usuario.create({
     data: {
       nombre, email, password: passwordHash, telefono,
@@ -31,7 +31,7 @@ const crearPersonal = async ({ nombre, email, password, telefono, rol }) => {
   const existe = await prisma.usuario.findUnique({ where: { email } })
   if (existe) throw createError(400, 'El email ya está registrado')
 
-  const passwordHash = await bcrypt.hash(password, 10)
+  const passwordHash = await bcrypt.hash(password, 12)
   const usuario = await prisma.usuario.create({
     data: { nombre, email, password: passwordHash, telefono, rol },
   })
@@ -51,12 +51,20 @@ const login = async ({ email, password, ip }) => {
   if (minutosBloqueo > 0) throw createError(429, `Demasiados intentos. Intenta en ${minutosBloqueo} minuto(s)`)
 
   const usuario = await prisma.usuario.findUnique({ where: { email } })
-  const passwordValida = usuario && await bcrypt.compare(password, usuario.password)
+  const passwordValida = usuario && /^\$2[aby]\$\d{2}\$/.test(usuario.password)
+    ? await bcrypt.compare(password, usuario.password)
+    : false
 
   if (!usuario || !passwordValida) {
     const attempt = await authRateLimit.registerFailure(rateLimitKey)
     if (attempt.blockedUntil) throw createError(429, 'Demasiados intentos. Intenta de nuevo en 15 minutos')
     throw createError(401, 'Credenciales incorrectas')
+  }
+
+  // Sube gradualmente el coste de hashes antiguos al validar una sesión.
+  if (bcrypt.getRounds(usuario.password) < 12) {
+    const passwordHash = await bcrypt.hash(password, 12)
+    await prisma.usuario.update({ where: { id: usuario.id }, data: { password: passwordHash } })
   }
 
   await authRateLimit.clear(rateLimitKey)

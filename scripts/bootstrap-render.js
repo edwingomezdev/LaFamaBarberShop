@@ -2,6 +2,7 @@
 // The catalog entries are created only when missing. An admin is created only
 // when both private BOOTSTRAP_ADMIN_* variables are provided by the operator.
 const bcrypt = require('bcryptjs')
+require('../src/config/env')
 const prisma = require('../src/prisma')
 
 async function main() {
@@ -31,8 +32,8 @@ async function main() {
     console.log('Catálogo inicial listo. Se omitió crear administrador: faltan las variables BOOTSTRAP_ADMIN_EMAIL y BOOTSTRAP_ADMIN_PASSWORD.')
     return
   }
-  if (password.length < 6) {
-    console.warn('Se omitió crear administrador: BOOTSTRAP_ADMIN_PASSWORD debe tener al menos 6 caracteres.')
+  if (password.length < 12 || password.length > 72) {
+    console.warn('Se omitió crear administrador: BOOTSTRAP_ADMIN_PASSWORD debe tener entre 12 y 72 caracteres.')
     return
   }
 

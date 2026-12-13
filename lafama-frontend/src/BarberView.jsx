@@ -1,10 +1,9 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { API } from "./services/api";
+import { API, AUTH_SESSION_MARKER } from "./services/api";
 import { formatFechaCalendario } from "./utils/fechaCalendario";
 import ReservationQr from "./components/ReservationQr";
 
-const getToken = () => localStorage.getItem("barber_token");
 const fechaHoyBogota = () => new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Bogota", year: "numeric", month: "2-digit", day: "2-digit"
 }).format(new Date());
@@ -30,15 +29,15 @@ const urlBase64ToUint8Array = (value) => {
 
 
 const apiFetch = async (path, options = {}) => {
-  const token = getToken();
   const res = await fetch(`${API}${path}`, {
+    credentials: 'same-origin',
     headers: {
       "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     ...options,
   });
-  const data = await res.json();
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) window.dispatchEvent(new Event('barber-session-expired'));
   if (!res.ok) throw data;
   return data;
 };
@@ -181,13 +180,14 @@ function LoginScreen({ onLogin }) {
     try {
       const res = await fetch(`${API}/barberos/login`, {
         method: "POST",
+        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ barberoId: Number(selectedBarbero), pin }),
         signal: controller.signal,
       });
       const data = await res.json();
       if (!res.ok) { setError(data.error || "PIN incorrecto"); return; }
-      onLogin(data.barbero, data.token);
+      onLogin(data.barbero);
     } catch {
       setError(controller.signal.aborted ? "El servidor tardó demasiado en responder. Inténtalo otra vez." : "Error de conexión. Inténtalo otra vez.");
     } finally {
@@ -271,6 +271,8 @@ export default function BarberView() {
   const [agendaDia, setAgendaDia] = useState(fechaHoyBogota);
   const [agenda, setAgenda] = useState(null);
   const [agendaError, setAgendaError] = useState("");
+  const [bloqueoError, setBloqueoError] = useState("");
+  const [bloqueoSaving, setBloqueoSaving] = useState("");
   const [servicioAgendaId, setServicioAgendaId] = useState("");
   const [servicios, setServicios] = useState([]);
   const [serviciosAdicionales, setServiciosAdicionales] = useState([]);
@@ -303,6 +305,45 @@ export default function BarberView() {
     const t = setInterval(() => setClock(new Date()), 1000);
     return () => clearInterval(t);
   }, []);
+
+  useEffect(() => {
+    const expireSession = () => {
+      localStorage.removeItem('barber_token');
+      localStorage.removeItem('barbero');
+      setBarbero(null);
+      setCitas([]);
+      setSessionToast({ msg: 'La sesión expiró. Ingresa de nuevo con tu PIN.', icon: '🔒' });
+    };
+    window.addEventListener('barber-session-expired', expireSession);
+    return () => window.removeEventListener('barber-session-expired', expireSession);
+  }, []);
+
+  // El perfil en localStorage solo evita parpadeos; la cookie del servidor
+  // decide si el barbero sigue autenticado y activo.
+  const storedBarberoId = barbero?.id;
+  useEffect(() => {
+    if (!storedBarberoId) return;
+    let cancelled = false;
+    fetch(`${API}/barberos/sesion`, { credentials: 'same-origin' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Sesión vencida');
+        return response.json();
+      })
+      .then(({ barbero: actual }) => {
+        if (cancelled) return;
+        if (Number(actual.id) !== Number(storedBarberoId)) throw new Error('La sesión no corresponde a este barbero');
+        localStorage.setItem('barbero', JSON.stringify(actual));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        localStorage.removeItem('barber_token');
+        localStorage.removeItem('barbero');
+        setBarbero(null);
+        setCitas([]);
+        setSessionToast({ msg: 'La sesión expiró. Ingresa de nuevo con tu PIN.', icon: '🔒' });
+      });
+    return () => { cancelled = true; };
+  }, [storedBarberoId]);
 
   const addToast = (cita, title = "✂ Nueva cita") => {
     const id = Date.now();
@@ -401,6 +442,36 @@ export default function BarberView() {
       if (isFirst) setLoading(false);
     }
   }, [agendaDia, servicioAgendaId]);
+
+  const bloquearEspacio = async (horaInicio) => {
+    const servicio = servicios.find((item) => String(item.id) === String(servicioAgendaId));
+    if (!servicio || !agenda?.barberosPuedenBloquearHorarios) return;
+    const [horas, minutos] = horaInicio.split(':').map(Number);
+    const totalMinutos = horas * 60 + minutos + Number(servicio.duracion);
+    const horaFin = `${String(Math.floor(totalMinutos / 60)).padStart(2, '0')}:${String(totalMinutos % 60).padStart(2, '0')}`;
+    setBloqueoSaving(horaInicio);
+    setBloqueoError("");
+    try {
+      await apiFetch(`/barberos/${barbero.id}/bloqueos-horario`, {
+        method: 'POST',
+        body: JSON.stringify({ fecha: agendaDia, horaInicio, horaFin, servicioId: servicio.id }),
+      });
+      await loadCitas(barbero.id, false);
+    } catch (error) {
+      setBloqueoError(error.error || 'No se pudo bloquear ese espacio. Actualiza la agenda e inténtalo de nuevo.');
+    } finally { setBloqueoSaving(""); }
+  };
+
+  const quitarBloqueo = async (bloqueoId) => {
+    setBloqueoSaving(String(bloqueoId));
+    setBloqueoError("");
+    try {
+      await apiFetch(`/barberos/bloqueos-horario/${bloqueoId}`, { method: 'DELETE' });
+      await loadCitas(barbero.id, false);
+    } catch (error) {
+      setBloqueoError(error.error || 'No se pudo quitar el bloqueo.');
+    } finally { setBloqueoSaving(""); }
+  };
 
   // Cargar servicios
   useEffect(() => {
@@ -596,6 +667,7 @@ export default function BarberView() {
     } catch { /* cerrar sesión debe funcionar aunque no haya conexión */ }
   })();
   setSessionToast({ msg: 'Sesión cerrada', icon: '👋' });
+  fetch(`${API}/auth/logout`, { method: 'POST', credentials: 'same-origin' }).catch(() => {});
   localStorage.removeItem("barber_token");
   localStorage.removeItem("barbero");
   setTimeout(() => { setBarbero(null); setCitas([]); }, 700);
@@ -608,8 +680,8 @@ if (!barbero) {
         {sessionToast && (
           <div className="session-toast">{sessionToast.icon} {sessionToast.msg}</div>
         )}
-        <LoginScreen onLogin={(b, token) => {
-          localStorage.setItem("barber_token", token);
+        <LoginScreen onLogin={(b) => {
+          localStorage.setItem("barber_token", AUTH_SESSION_MARKER);
           localStorage.setItem("barbero", JSON.stringify(b));
           setSessionToast({ msg: `Bienvenido, ${b.nombre.split(' ')[0]}`, icon: '✂️' });
           setTimeout(() => { setBarbero(b); window.location.reload(); }, 600);
@@ -628,6 +700,7 @@ if (!barbero) {
   const agendaItems = [
     ...citasActivas.map(c => ({ tipo: "cita", hora: c.hora, cita: c })),
     ...(agenda?.horariosDisponibles || []).map(hora => ({ tipo: "libre", hora })),
+    ...(agenda?.bloqueosHorario || []).map(bloqueo => ({ tipo: "bloqueo", hora: bloqueo.horaInicio, bloqueo })),
   ].sort((a, b) => a.hora.localeCompare(b.hora) || (a.tipo === "cita" ? -1 : 1));
 
   return (
@@ -665,19 +738,13 @@ if (!barbero) {
             className={`tab-btn ${activeTab === "citas" ? "active" : ""}`}
             onClick={() => setActiveTab("citas")}
           >
-            📅 Mis Citas
+            <span className="staff-tab-icon" aria-hidden="true">📅</span><span className="staff-tab-label">Agenda</span>
           </button>
           <button
             className={`tab-btn ${activeTab === "catalogo" ? "active" : ""}`}
             onClick={() => setActiveTab("catalogo")}
           >
-            ✂️ Catálogo de Cortes
-          </button>
-          <button
-            className={`tab-btn ${activeTab === "estilos" ? "active" : ""}`}
-            onClick={() => setActiveTab("estilos")}
-          >
-            Estilos
+            <span className="staff-tab-icon" aria-hidden="true">✂️</span><span className="staff-tab-label">Cortes</span>
           </button>
         </div>
 
@@ -777,6 +844,8 @@ if (!barbero) {
                 </div>
               )}
 
+              {bloqueoError && <div className="agenda-alert" role="alert">{bloqueoError}</div>}
+
               {loading ? (
                 <div className="loading"><div className="spinner" />Cargando agenda...</div>
               ) : agendaError && !agenda ? (
@@ -785,11 +854,11 @@ if (!barbero) {
                   <span>{agendaError}</span>
                   <button type="button" className="btn-action" onClick={() => loadCitas(barbero.id, true)}>Reintentar</button>
                 </div>
-              ) : agenda?.descanso?.diaCompleto || !agenda?.horario || agenda?.horario?.abierto === false ? (
+              ) : agenda?.cierreBarberia?.cerrado || agenda?.descanso?.diaCompleto || !agenda?.horario || agenda?.horario?.abierto === false ? (
                 <div className="empty-state">
-                  <div className="empty-icon">🌙</div>
-                  <div className="empty-title">{agenda?.descanso?.diaCompleto ? "Día sin atención" : "Horario no configurado"}</div>
-                  <p className="empty-sub">{agenda?.descanso?.motivo || "No hay horario de atención configurado para este día."}</p>
+                  <div className="empty-icon">{agenda?.cierreBarberia?.cerrado ? "📅" : "🌙"}</div>
+                  <div className="empty-title">{agenda?.cierreBarberia?.cerrado ? "Barbería cerrada" : agenda?.descanso?.diaCompleto ? "Día sin atención" : "Horario no configurado"}</div>
+                  <p className="empty-sub">{agenda?.cierreBarberia?.motivo || agenda?.descanso?.motivo || "No hay horario de atención configurado para este día."}</p>
                 </div>
               ) : agendaItems.length === 0 ? (
                 <div className="empty-state">
@@ -803,18 +872,38 @@ if (!barbero) {
                     <span>Atención {agenda?.horario?.apertura || "09:00"} – {agenda?.horario?.cierre || "21:00"}</span>
                     {agenda?.pausa && <span>Almuerzo {agenda.pausa.inicio} – {agenda.pausa.fin}</span>}
                     {agenda?.descanso?.horaInicio && <span>Bloqueo {agenda.descanso.horaInicio} – {agenda.descanso.horaFin}</span>}
+                    {agenda?.bloqueosHorario?.length > 0 && <span>{agenda.bloqueosHorario.length} espacio(s) bloqueado(s)</span>}
                     <span>{citasActivas.length} citas</span>
                     <span>{agenda?.horariosDisponibles?.length || 0} inicios libres para {agenda?.servicio?.nombre || "el servicio elegido"}</span>
                   </div>
                   <div className="agenda-timeline">
                     {agendaItems.map((item) => {
+                      if (item.tipo === "bloqueo") return (
+                        <div className="agenda-entry agenda-entry-blocked" key={`bloqueo-${item.bloqueo.id}`}>
+                          <div className="agenda-entry-time">
+                            <span className="agenda-time-label">{item.bloqueo.horaInicio}</span>
+                            {agenda?.barberosPuedenBloquearHorarios && <button type="button" role="switch" aria-checked="true" aria-label={`Habilitar turno de las ${item.bloqueo.horaInicio}`} title="Habilitar este turno" className="agenda-slot-control is-blocked" disabled={Boolean(bloqueoSaving)} onClick={() => quitarBloqueo(item.bloqueo.id)}>
+                              <span className="agenda-slot-track"><span /></span><span className="agenda-slot-status">{bloqueoSaving === String(item.bloqueo.id) ? '…' : 'Bloqueado'}</span>
+                            </button>}
+                          </div>
+                          <div className="agenda-entry-card" style={{ borderColor: 'rgba(192,57,43,.45)' }}>
+                            <span className="agenda-entry-dot" style={{ background: 'var(--rojo)' }} />
+                            <div><strong>Espacio bloqueado</strong><span>Hasta {item.bloqueo.horaFin}{item.bloqueo.motivo ? ` · ${item.bloqueo.motivo}` : ''}</span></div>
+                          </div>
+                        </div>
+                      );
                       if (item.tipo === "libre") return (
                         <div className="agenda-entry agenda-entry-free" key={`free-${item.hora}`}>
-                          <div className="agenda-entry-time">{item.hora}</div>
+                          <div className="agenda-entry-time">
+                            <span className="agenda-time-label">{item.hora}</span>
+                            {agenda?.barberosPuedenBloquearHorarios && <button type="button" role="switch" aria-checked="false" aria-label={`Bloquear turno de las ${item.hora}`} title="Bloquear este turno" className="agenda-slot-control is-available" disabled={Boolean(bloqueoSaving)} onClick={() => bloquearEspacio(item.hora)}>
+                              <span className="agenda-slot-track"><span /></span><span className="agenda-slot-status">{bloqueoSaving === item.hora ? '…' : 'Disponible'}</span>
+                            </button>}
+                          </div>
                           <div className="agenda-entry-card">
                             <span className="agenda-entry-dot" />
                             <div><strong>Espacio libre</strong><span>Puede iniciar {agenda?.servicio?.nombre} · {agenda?.servicio?.duracion} min</span></div>
-                            <span className="agenda-entry-tag">DISPONIBLE</span>
+                            {!agenda?.barberosPuedenBloquearHorarios && <span className="agenda-entry-tag">DISPONIBLE</span>}
                           </div>
                         </div>
                       );
@@ -856,64 +945,16 @@ if (!barbero) {
           {activeTab === "catalogo" && (
             <>
               <div className="content-header">
-                <div className="content-title">Catálogo de Cortes</div>
-              </div>
-
-              {servicios.length === 0 ? (
-                <div className="loading"><div className="spinner" />Cargando catálogo...</div>
-              ) : (
-                <div className="catalogo-grid">
-                  {servicios.map(corte => (
-                    <div key={corte.id} className="corte-card">
-                      <div
-                        className="corte-imagen"
-                        onClick={() => corte.imagen && setZoomItem({
-                          img: getImageUrl(corte.imagen),
-                          title: corte.nombre,
-                          sub: 'Catalogo de cortes',
-                          desc: corte.descripcion,
-                        })}
-                        style={corte.imagen ? {
-                          backgroundImage: `url(${getImageUrl(corte.imagen)})`
-                        } : {}}
-                      >
-                        {!corte.imagen && '✂️'}
-                      </div>
-
-                      <div className="corte-content">
-                        <h3 className="corte-nombre">{corte.nombre}</h3>
-                        
-                        {corte.descripcion && (
-                          <p className="corte-descripcion">{corte.descripcion}</p>
-                        )}
-
-                        <div className="corte-detalles">
-                          <div className="corte-duracion">
-                            <span>⏱️</span>
-                            <span>{corte.duracion} min</span>
-                          </div>
-                          <div className="corte-precio">
-                            ${Number(corte.precio).toLocaleString('es-CO')}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
+                <div>
+                  <div className="content-title">Estilos de cortes</div>
+                  <p className="cortes-catalogo-help">Aquí aparecen los estilos que el administrador cargue para el equipo.</p>
                 </div>
-              )}
-            </>
-          )}
-
-          {activeTab === "estilos" && (
-            <>
-              <div className="content-header">
-                <div className="content-title">Estilos de Cortes</div>
               </div>
 
               {estilosCortes.length === 0 ? (
                 <div className="empty-state">
-                  <div className="empty-title">Sin estilos publicados</div>
-                  <p className="empty-sub">El admin puede agregarlos desde el panel de administracion</p>
+                  <div className="empty-title">Aún no hay estilos cargados</div>
+                  <p className="empty-sub">El administrador puede agregar las referencias desde su panel.</p>
                 </div>
               ) : (
                 <div className="catalogo-grid">
@@ -924,26 +965,20 @@ if (!barbero) {
                         onClick={() => estilo.imagen && setZoomItem({
                           img: getImageUrl(estilo.imagen),
                           title: estilo.nombre,
-                          sub: estilo.categoria || 'Estilo de corte',
+                          sub: estilo.categoria || 'Referencia de corte',
                           desc: estilo.descripcion,
                         })}
                         style={estilo.imagen ? {
                           backgroundImage: `url(${getImageUrl(estilo.imagen)})`
                         } : {}}
                       >
-                        {!estilo.imagen && 'ESTILO'}
+                        {!estilo.imagen && '✂️'}
                       </div>
 
                       <div className="corte-content">
-                        {estilo.categoria && (
-                          <div style={{ fontSize: 10, letterSpacing: 2, textTransform: "uppercase", color: "var(--rojo)", marginBottom: 8, fontFamily: "'Barlow Condensed', sans-serif" }}>
-                            {estilo.categoria}
-                          </div>
-                        )}
+                        {estilo.categoria && <span className="corte-categoria">{estilo.categoria}</span>}
                         <h3 className="corte-nombre">{estilo.nombre}</h3>
-                        {estilo.descripcion && (
-                          <p className="corte-descripcion">{estilo.descripcion}</p>
-                        )}
+                        {estilo.descripcion && <p className="corte-descripcion">{estilo.descripcion}</p>}
                       </div>
                     </div>
                   ))}

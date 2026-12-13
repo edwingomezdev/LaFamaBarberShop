@@ -82,14 +82,17 @@ class AvailabilityEngine {
         // Toda reserva desde la web pasa por este motor compartido.
         const { inicio, fin } = appointmentsRepository.getRangoDelDia(fecha);
         const diaSemana = new Date(`${fecha}T00:00:00.000Z`).getUTCDay();
-        const [barbero, horarioGeneral, horarioPropio, descanso, appointments] = await Promise.all([
+        const [barbero, horarioGeneral, horarioPropio, descanso, cierreBarberia, bloqueos, appointments] = await Promise.all([
             prisma.barbero.findUnique({ where: { id: Number(barberoId) }, select: { activo: true, aceptaNuevasCitas: true } }),
             prisma.horarioAtencion.findUnique({ where: { diaSemana } }),
             prisma.horarioBarbero.findUnique({ where: { barberoId_diaSemana: { barberoId: Number(barberoId), diaSemana } } }),
             prisma.diaDescanso.findFirst({ where: { barberoId: Number(barberoId), fecha: { gte: inicio, lt: fin } } }),
+            prisma.cierreBarberia.findUnique({ where: { fecha: inicio } }),
+            prisma.bloqueoHorarioBarbero.findMany({ where: { barberoId: Number(barberoId), fecha: inicio } }),
             appointmentsRepository.getAppointments(Number(barberoId), fecha, options.excludeAppointmentId),
         ]);
         if (!barbero?.activo || !barbero.aceptaNuevasCitas) return [];
+        if (cierreBarberia) return [];
         // Sin horas, el bloqueo de fecha cubre el día completo.
         if (descanso && (!descanso.horaInicio || !descanso.horaFin)) return [];
 
@@ -107,6 +110,7 @@ class AvailabilityEngine {
         };
         if (!usaHorarioGeneral) agregarBloqueo(horarioPropio.pausaInicio, horarioPropio.pausaFin);
         if (descanso?.horaInicio && descanso?.horaFin) agregarBloqueo(descanso.horaInicio, descanso.horaFin);
+        for (const bloqueo of bloqueos) agregarBloqueo(bloqueo.horaInicio, bloqueo.horaFin);
 
         const slots = [];
 

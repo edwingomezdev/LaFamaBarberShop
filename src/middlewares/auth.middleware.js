@@ -1,11 +1,9 @@
 const jwt = require('jsonwebtoken')
 const prisma = require('../prisma')
+const { USER_COOKIE, BARBER_COOKIE, getRequestToken } = require('../utils/authCookies')
 
 const verificarToken = async (req, res, next) => {
-  // El token llega en el header así:
-  // Authorization: Bearer eyJhbGci...
-  const authHeader = req.headers['authorization']
-  const token = authHeader && authHeader.split(' ')[1]
+  const token = getRequestToken(req, USER_COOKIE)
 
   if (!token) {
     return res.status(401).json({ error: 'Acceso denegado. Token requerido' })
@@ -34,8 +32,7 @@ const verificarToken = async (req, res, next) => {
 }
 
 const verificarBarberoToken = async (req, res, next) => {
-  const authHeader = req.headers['authorization']
-  const token = authHeader && authHeader.split(' ')[1]
+  const token = getRequestToken(req, BARBER_COOKIE)
 
   if (!token) {
     return res.status(401).json({ error: 'Acceso denegado. Token de barbero requerido' })
@@ -45,7 +42,12 @@ const verificarBarberoToken = async (req, res, next) => {
   try {
     decoded = jwt.verify(token, process.env.JWT_SECRET)
   } catch (error) {
-    return res.status(401).json({ error: 'Token de barbero invalido o expirado' })
+    const expirado = error.name === 'TokenExpiredError'
+    res.setHeader('Cache-Control', 'no-store')
+    return res.status(401).json({
+      code: expirado ? 'SESSION_EXPIRED' : 'SESSION_INVALID',
+      error: expirado ? 'La sesión del barbero expiró. Ingresa de nuevo con tu PIN.' : 'La sesión del barbero no es válida. Ingresa de nuevo con tu PIN.',
+    })
   }
   if (decoded.tipo !== 'BARBERO' || !decoded.barberoId) {
     return res.status(403).json({ error: 'Acceso denegado. Se requiere sesion de barbero' })
@@ -67,8 +69,7 @@ const verificarBarberoToken = async (req, res, next) => {
 }
 
 const verificarTokenFlexible = async (req, res, next) => {
-  const authHeader = req.headers['authorization']
-  const token = authHeader && authHeader.split(' ')[1]
+  const token = getRequestToken(req, USER_COOKIE) || getRequestToken(req, BARBER_COOKIE)
 
   if (!token) {
     return res.status(401).json({ error: 'Acceso denegado. Token requerido' })

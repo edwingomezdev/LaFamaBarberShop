@@ -48,6 +48,7 @@ model Barbero {
   ventas            Venta[]
   diasDescanso      DiaDescanso[]
   horarios          HorarioBarbero[]
+  bloqueosHorario   BloqueoHorarioBarbero[]
   pushSubscriptions BarberoPushSubscription[]
 }
 
@@ -363,6 +364,20 @@ model HorarioBarbero {
   @@index([barberoId, diaSemana])
 }
 
+/// Bloqueo puntual de una franja de agenda solicitado por el barbero.
+model BloqueoHorarioBarbero {
+  id         Int      @id @default(autoincrement())
+  barberoId  Int
+  barbero    Barbero  @relation(fields: [barberoId], references: [id], onDelete: Cascade)
+  fecha      DateTime @db.Date
+  horaInicio String
+  horaFin    String
+  motivo     String?  @db.VarChar(160)
+  createdAt  DateTime @default(now())
+
+  @@index([barberoId, fecha])
+}
+
 /// Fila única (id fijo 1) con interruptores globales del sitio público.
 /// Le permite al admin mostrar u ocultar secciones enteras (Productos,
 /// Membresías) sin borrar los datos ni tocar código.
@@ -370,6 +385,7 @@ model Configuracion {
   id                Int     @id @default(1)
   mostrarProductos  Boolean @default(true)
   mostrarMembresias Boolean @default(true)
+  barberosPuedenBloquearHorarios Boolean @default(false)
 }
 
 /// Horario general usado por las reservas web y la agenda del barbero.
@@ -380,6 +396,14 @@ model HorarioAtencion {
   abierto      Boolean @default(true)
   horaApertura String  @default("09:00")
   horaCierre   String  @default("21:00")
+}
+
+/// Cierre extraordinario de toda la barbería en una fecha concreta.
+model CierreBarberia {
+  id        Int      @id @default(autoincrement())
+  fecha     DateTime @unique @db.Date
+  motivo    String?  @db.VarChar(160)
+  createdAt DateTime @default(now())
 }
 
 /// Conexión única del calendario de la barbería. El refresh token se cifra
@@ -413,4 +437,20 @@ model AuthRateLimit {
   updatedAt       DateTime  @updatedAt
 
   @@index([updatedAt])
+}
+
+/// Bitácora de operaciones API sin cuerpos de petición ni secretos.
+model RegistroActividad {
+  id             BigInt   @id @default(autoincrement())
+  actorUsuarioId Int?
+  actorRol       String?  @db.VarChar(24)
+  actorBarberoId Int?
+  metodo         String   @db.VarChar(8)
+  ruta           String   @db.VarChar(180)
+  estadoHttp     Int
+  ipHash         String?  @db.VarChar(64)
+  createdAt      DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([actorUsuarioId, createdAt])
 }

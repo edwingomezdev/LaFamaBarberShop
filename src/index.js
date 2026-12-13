@@ -7,16 +7,17 @@ const cors = require('cors')
 const path = require('path')
 const fs = require('fs')
 const uploadsDir = require('./config/uploads')
-const swaggerUi = require('swagger-ui-express')
+const swaggerUi = env.NODE_ENV === 'production' ? null : require('swagger-ui-express')
 const session = require('express-session')
 const prisma = require('./prisma')
 const PrismaSessionStore = require('./services/prismaSessionStore')
+const csrfProtection = require('./middlewares/csrf.middleware')
 
 
 // ── 3. Config interna ─────────────────────────────────────────────────────────
 const logger = require('./config/logger')
 const passport = require('./config/passport')
-const swaggerSpec = require('./swagger')
+const swaggerSpec = env.NODE_ENV === 'production' ? null : require('./swagger')
 const { errorHandler } = require('./middlewares/error.middleware')
 
 
@@ -42,6 +43,10 @@ const googleCalendar = require('./services/googleCalendar.service')
 const enviarRecordatoriosCitas = require('./jobs/recordatoriosCitas.job')
 const autoConfirmarCitasPendientes = require('./jobs/autoConfirmarCitas.job')
 const authRateLimit = require('./services/authRateLimit.service')
+const securityHeaders = require('./middlewares/securityHeaders.middleware')
+const activityAudit = require('./middlewares/activityAudit.middleware')
+const requestLimits = require('./middlewares/rateLimit.middleware')
+const { cleanupExpiredActivity } = require('./services/activityAudit.service')
 
 
 
@@ -57,17 +62,9 @@ if (env.NODE_ENV === 'production') app.set('trust proxy', 1)
 app.disable('x-powered-by')
 
 // ── Middlewares globales ──────────────────────────────────────────────────────
-app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }))
-app.use((req, res, next) => {
-  res.setHeader('X-Content-Type-Options', 'nosniff')
-  res.setHeader('X-Frame-Options', 'DENY')
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
-  if (env.NODE_ENV === 'production') {
-    res.setHeader('Strict-Transport-Security', 'max-age=15552000')
-  }
-  next()
-})
+const corsOrigins = env.CORS_ORIGIN.split(',').map((origin) => origin.trim()).filter(Boolean)
+app.use(cors({ origin: corsOrigins, credentials: true }))
+app.use(securityHeaders)
 app.use(express.json({
   verify: (req, res, buffer) => {
     req.rawBody = Buffer.from(buffer)
@@ -87,6 +84,12 @@ app.use(session({
 }))
 app.use(passport.initialize())
 app.use(passport.session())
+app.use('/api', csrfProtection)
+app.use('/api', (req, res, next) => {
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return requestLimits.apiMutation(req, res, next)
+  next()
+})
+app.use(activityAudit)
 
 app.use((req, res, next) => {
     logger.debug({ method: req.method, url: req.path }, 'HTTP request')
@@ -98,7 +101,9 @@ app.use((req, res, next) => {
 app.use('/uploads', express.static(uploadsDir, { maxAge: '1y', immutable: true }))
 
 // ── Documentación ─────────────────────────────────────────────────────────────
-app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec))
+if (env.NODE_ENV !== 'production') {
+  app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec))
+}
 
 // ── Rutas de la API ───────────────────────────────────────────────────────────
 app.use('/api/auth',       authRoutes)
@@ -235,6 +240,14 @@ const cleanupExpiredSessions = () => {
 }
 cleanupExpiredSessions()
 setInterval(cleanupExpiredSessions, 60 * 60 * 1000)
+
+const cleanupExpiredActivityLogs = () => {
+  cleanupExpiredActivity().catch((error) => {
+    logger.warn({ errorName: error.name }, 'No se pudo limpiar la bitácora vencida')
+  })
+}
+cleanupExpiredActivityLogs()
+setInterval(cleanupExpiredActivityLogs, 24 * 60 * 60 * 1000)
 
 // ── Manejo de errores no capturados ──────────────────────────────────────────
 process.on('uncaughtException', (err) => {

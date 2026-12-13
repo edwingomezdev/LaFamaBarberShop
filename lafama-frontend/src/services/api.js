@@ -7,22 +7,21 @@
 // build. Cuando comparten dominio, la ruta /api funciona sin configuración.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const configuredApi = import.meta.env.VITE_API_URL?.trim();
-const pointsToLocalComputer = /^https?:\/\/(localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d+)?(?:\/|$)/i.test(configuredApi || "");
-export const API = configuredApi && !(import.meta.env.PROD && pointsToLocalComputer)
-  ? configuredApi.replace(/\/$/, "")
-  : import.meta.env.DEV ? "http://localhost:3000/api" : "/api";
+// Frontend y API comparten origen en producción. Vite reenvía /api y /uploads
+// al backend durante desarrollo para que el navegador use cookies HttpOnly.
+export const API = "/api";
+export const AUTH_SESSION_MARKER = "cookie-session";
 
 // ── Helpers de token ──────────────────────────────────────────────────────────
 
 /** Token del cliente normal */
-export const getToken = () => localStorage.getItem("token");
+export const getToken = () => localStorage.getItem("token") === AUTH_SESSION_MARKER ? AUTH_SESSION_MARKER : null;
 
 /** Token del admin */
-export const getAdminToken = () => localStorage.getItem("admin_token");
+export const getAdminToken = () => localStorage.getItem("admin_token") === AUTH_SESSION_MARKER ? AUTH_SESSION_MARKER : null;
 
 /** Token del barbero */
-export const getBarberToken = () => localStorage.getItem("barber_token");
+export const getBarberToken = () => localStorage.getItem("barber_token") === AUTH_SESSION_MARKER ? AUTH_SESSION_MARKER : null;
 
 // ── Fetch genérico ────────────────────────────────────────────────────────────
 
@@ -34,8 +33,9 @@ export const getBarberToken = () => localStorage.getItem("barber_token");
  * @param {string} tokenKey - Qué token usar: "token" | "admin_token" | "barber_token"
  */
 export const apiFetch = async (path, options = {}, tokenKey = "token") => {
-  const token = localStorage.getItem(tokenKey);
+  const token = localStorage.getItem(tokenKey) === AUTH_SESSION_MARKER ? AUTH_SESSION_MARKER : null;
   const res = await fetch(`${API}${path}`, {
+    credentials: "same-origin",
     headers: {
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -55,6 +55,7 @@ export const apiFetch = async (path, options = {}, tokenKey = "token") => {
 export const apiFetchAdmin = async (path, options = {}) => {
   const token = getAdminToken();
   const res = await fetch(`${API}${path}`, {
+    credentials: "same-origin",
     headers: {
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -80,6 +81,7 @@ export const apiFetchAdmin = async (path, options = {}) => {
 export const apiFetchBarber = async (path, options = {}) => {
   const token = getBarberToken();
   const res = await fetch(`${API}${path}`, {
+    credentials: "same-origin",
     headers: {
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),

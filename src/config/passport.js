@@ -2,6 +2,8 @@ const passport = require('passport')
 const GoogleStrategy = require('passport-google-oauth20').Strategy
 const prisma = require('../prisma')
 const jwt = require('jsonwebtoken')
+const bcrypt = require('bcryptjs')
+const crypto = require('crypto')
 const { getGoogleLoginCallbackUrl } = require('./publicUrls')
 
 const googleOAuthEnabled = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)
@@ -24,7 +26,8 @@ if (googleOAuthEnabled) passport.use(new GoogleStrategy({
         data: {
           nombre,
           email,
-          password: 'GOOGLE_AUTH',
+          // Nunca se almacena una contraseña de marcador en texto plano.
+          password: await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 12),
           rol: 'CLIENTE'
         }
       })

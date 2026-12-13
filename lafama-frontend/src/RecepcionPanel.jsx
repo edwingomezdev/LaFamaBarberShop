@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { API } from "./services/api";
+import { API, AUTH_SESSION_MARKER } from "./services/api";
 
 const formatPrecio = (p) => '$' + Number(p).toLocaleString('es-CO');
 const fechaHoyBogota = () => new Intl.DateTimeFormat('en-CA', {
@@ -50,11 +50,15 @@ export default function RecepcionPanel() {
     window.scrollTo(0, 0);
   }, [tab]);
   const [agenda, setAgenda] = useState([]);
+  const [cierreDelDia, setCierreDelDia] = useState(false);
   const [pendientes, setPendientes] = useState([]);
   const [caja, setCaja] = useState(null);
   const [productos, setProductos] = useState([]);
   const [barberos, setBarberos] = useState([]);
   const [servicios, setServicios] = useState([]);
+  const [servicioAgendaId, setServicioAgendaId] = useState('');
+  const [disponibilidadPorBarbero, setDisponibilidadPorBarbero] = useState({});
+  const [errorDisponibilidad, setErrorDisponibilidad] = useState('');
   const [cobrandoId, setCobrandoId] = useState(null);
   const [extras, setExtras] = useState([]);
   const [metodoPago, setMetodoPago] = useState('EFECTIVO');
@@ -69,6 +73,7 @@ export default function RecepcionPanel() {
   const prevAgendaRef = useRef([]);
   const prevSeguimientoRef = useRef(null);
   const primeraCargaRef = useRef(true);
+  const disponibilidadRequestRef = useRef(0);
 
   const headers = useMemo(() => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }), [token]);
 
@@ -80,7 +85,7 @@ export default function RecepcionPanel() {
   const cargarDatos = useCallback(async () => {
     setLoading(true);
     try {
-      const [resAgenda, resPendientes, resCaja, resProductos, resBarberos, resServicios, resSeguimiento] = await Promise.all([
+      const [resAgenda, resPendientes, resCaja, resProductos, resBarberos, resServicios, resSeguimiento, resCierre] = await Promise.all([
         fetch(`${API}/citas/hoy?fecha=${fechaAgenda}`, { headers }),
         fetch(`${API}/ventas/pendientes`, { headers }),
         fetch(`${API}/ventas/caja-del-dia`, { headers }),
@@ -88,6 +93,7 @@ export default function RecepcionPanel() {
         fetch(`${API}/barberos`),
         fetch(`${API}/servicios`),
         fetch(`${API}/citas/activas`, { headers }),
+        fetch(`${API}/configuracion/cierres/fecha/${fechaAgenda}`),
       ]);
       if (resAgenda.status === 401 || resAgenda.status === 403) {
         localStorage.removeItem('recepcion_token');
@@ -97,6 +103,7 @@ export default function RecepcionPanel() {
       }
       const dataAgenda = await resAgenda.json();
       const seguimiento = resSeguimiento.ok ? await resSeguimiento.json() : [];
+      const cierreInfo = resCierre.ok ? await resCierre.json() : { cerrado: false };
 
       // Solo avisamos de citas nuevas cuando estamos viendo el día de hoy,
       // ya que es el único día donde "nueva cita" tiene sentido operativo.
@@ -134,10 +141,18 @@ export default function RecepcionPanel() {
       primeraCargaRef.current = false;
 
       setAgenda(dataAgenda);
+      setCierreDelDia({ fecha: fechaAgenda, cerrado: Boolean(cierreInfo.cerrado) });
       setPendientes(await resPendientes.json());
       setCaja(await resCaja.json());
       setProductos(await resProductos.json());
-      setBarberos(await resBarberos.json());
+      const barberosActualizados = await resBarberos.json();
+      setBarberos(prev => prev.length === barberosActualizados.length
+        && prev.every((barbero, index) => barbero.id === barberosActualizados[index]?.id
+          && barbero.nombre === barberosActualizados[index]?.nombre
+          && barbero.especialidad === barberosActualizados[index]?.especialidad
+          && barbero.activo === barberosActualizados[index]?.activo)
+        ? prev
+        : barberosActualizados);
       setServicios(await resServicios.json());
     } catch {
       mostrarToast('Error cargando datos', 'error');
@@ -154,6 +169,35 @@ export default function RecepcionPanel() {
     const intervalo = setInterval(() => { if (token) cargarDatos(); }, 15000);
     return () => clearInterval(intervalo);
   }, [token, fechaAgenda, cargarDatos]);
+
+  const servicioDisponibilidadId = servicioAgendaId || String(servicios[0]?.id || '');
+  const agendaDisponibilidadKey = agenda.map(cita => `${cita.id}:${cita.estado}:${cita.hora}:${cita.barberoId}`).join('|');
+  useEffect(() => {
+    if (!token || !barberos.length || !servicioDisponibilidadId) {
+      disponibilidadRequestRef.current += 1;
+      return undefined;
+    }
+    const requestId = ++disponibilidadRequestRef.current;
+    const params = new URLSearchParams({ fecha: fechaAgenda, servicioIds: servicioDisponibilidadId });
+    Promise.all(barberos.map(async barbero => {
+      try {
+        const response = await fetch(`${API}/citas/slots-disponibles?barberoId=${barbero.id}&${params.toString()}`);
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'No se pudo consultar disponibilidad');
+        return [barbero.id, { horariosDisponibles: data, fechaConsulta: fechaAgenda, servicioConsulta: servicioDisponibilidadId }, null];
+      } catch (error) {
+        return [barbero.id, { fechaConsulta: fechaAgenda, servicioConsulta: servicioDisponibilidadId }, error.message || 'No se pudo consultar disponibilidad'];
+      }
+    })).then(resultados => {
+      if (requestId !== disponibilidadRequestRef.current) return;
+      const disponibilidad = Object.fromEntries(resultados.map(([id, data, error]) => [id, { ...data, error }]));
+      setDisponibilidadPorBarbero(disponibilidad);
+      setErrorDisponibilidad(resultados.some(([, , error]) => error)
+        ? 'No se pudo actualizar la disponibilidad de uno o más barberos.'
+        : '');
+    });
+    return () => { disponibilidadRequestRef.current += 1; };
+  }, [token, barberos, fechaAgenda, servicioDisponibilidadId, agendaDisponibilidadKey]);
 
   const cambiarEstadoCita = async (citaId, estado) => {
     setCambiandoEstadoId(citaId);
@@ -280,11 +324,12 @@ export default function RecepcionPanel() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Error de login');
       if (data.usuario.rol !== 'ADMIN' && data.usuario.rol !== 'RECEPCION') {
+        await fetch(`${API}/auth/logout`, { method: 'POST', credentials: 'same-origin' });
         throw new Error('Esta cuenta no tiene acceso al panel de recepción');
       }
-      localStorage.setItem('recepcion_token', data.token);
+      localStorage.setItem('recepcion_token', AUTH_SESSION_MARKER);
       localStorage.setItem('recepcion_usuario', JSON.stringify(data.usuario));
-      setToken(data.token);
+      setToken(AUTH_SESSION_MARKER);
       setUsuario(data.usuario);
       mostrarToast(`Bienvenido, ${data.usuario.nombre.split(' ')[0]}`);
     } catch (e) {
@@ -294,6 +339,7 @@ export default function RecepcionPanel() {
 
   const salir = () => {
     mostrarToast('Sesión cerrada');
+    fetch(`${API}/auth/logout`, { method: 'POST', credentials: 'same-origin' }).catch(() => {});
     localStorage.removeItem('recepcion_token');
     localStorage.removeItem('recepcion_usuario');
     setTimeout(() => { setToken(null); setUsuario(null); }, 600);
@@ -305,6 +351,12 @@ export default function RecepcionPanel() {
 
   const cobrando = pendientes.find(v => v.id === cobrandoId);
   const totalExtras = extras.reduce((sum, e) => sum + (Number(e.precio) || 0), 0);
+  const agendasPorBarbero = barberos.map(barbero => ({
+    barbero,
+    citas: agenda.filter(cita => Number(cita.barberoId) === Number(barbero.id)).sort((a, b) => String(a.hora).localeCompare(String(b.hora))),
+    disponibilidad: disponibilidadPorBarbero[barbero.id],
+  }));
+  const citasSinBarbero = agenda.filter(cita => !cita.barberoId).sort((a, b) => String(a.hora).localeCompare(String(b.hora)));
 
   return (
     <div className="rp-layout staff-theme">
@@ -345,58 +397,76 @@ export default function RecepcionPanel() {
 
       <nav className="rp-tabs">
         <button className={`rp-tab ${tab === 'agenda' ? 'active' : ''}`} onClick={() => setTab('agenda')}>
-          Agenda de hoy {agenda.length > 0 && <span className="rp-badge">{agenda.length}</span>}
+          <span className="staff-tab-icon" aria-hidden="true">📅</span><span>Agenda</span> {agenda.length > 0 && <span className="rp-badge">{agenda.length}</span>}
         </button>
         <button className={`rp-tab ${tab === 'pendientes' ? 'active' : ''}`} onClick={() => setTab('pendientes')}>
-          Citas por cobrar {pendientes.length > 0 && <span className="rp-badge">{pendientes.length}</span>}
+          <span className="staff-tab-icon" aria-hidden="true">💳</span><span>Cobros</span> {pendientes.length > 0 && <span className="rp-badge">{pendientes.length}</span>}
         </button>
-        <button className={`rp-tab ${tab === 'productos' ? 'active' : ''}`} onClick={() => setTab('productos')}>Venta de productos</button>
-        <button className={`rp-tab ${tab === 'caja' ? 'active' : ''}`} onClick={() => setTab('caja')}>Caja del día</button>
-        <button className="rp-btn-cobrar rp-btn-walkin" onClick={() => setShowWalkIn(true)}>+ Cliente sin cita</button>
+        <button className={`rp-tab ${tab === 'productos' ? 'active' : ''}`} onClick={() => setTab('productos')}><span className="staff-tab-icon" aria-hidden="true">🛍️</span><span>Productos</span></button>
+        <button className={`rp-tab ${tab === 'caja' ? 'active' : ''}`} onClick={() => setTab('caja')}><span className="staff-tab-icon" aria-hidden="true">▣</span><span>Caja</span></button>
+        <button className="rp-btn-cobrar rp-btn-walkin" onClick={() => setShowWalkIn(true)}><span aria-hidden="true">＋</span><span className="rp-walkin-label">Cliente sin cita</span></button>
       </nav>
 
       <main className="rp-content">
         {tab === 'agenda' && (
           <div className="rp-agenda">
+            <div className="rp-agenda-heading">
+              <div><span className="rp-agenda-eyebrow">OPERACIÓN DEL DÍA</span><h1>Agenda de barberos</h1><p>Controla las citas de todo el equipo desde una sola vista.</p></div>
+              <div className="rp-agenda-overview"><span><strong>{barberos.length}</strong> barberos</span><span><strong>{agenda.length}</strong> citas</span></div>
+            </div>
             <div className="rp-agenda-toolbar">
-              <label>Viendo la agenda del:</label>
-              <input type="date" value={fechaAgenda} onChange={e => setFechaAgenda(e.target.value)} />
+              <label className="rp-agenda-filter" htmlFor="rp-agenda-date">Fecha de agenda<input id="rp-agenda-date" type="date" value={fechaAgenda} onChange={e => setFechaAgenda(e.target.value)} /></label>
+              <label className="rp-agenda-filter" htmlFor="rp-agenda-service">Disponibilidad para<select id="rp-agenda-service" value={servicioDisponibilidadId} onChange={e => setServicioAgendaId(e.target.value)} disabled={!servicios.length}>
+                {servicios.length === 0 && <option value="">Sin servicios activos</option>}
+                {servicios.map(servicio => <option key={servicio.id} value={servicio.id}>{servicio.nombre} · {servicio.duracion} min</option>)}
+              </select></label>
               <button className="rp-btn-secundario" onClick={() => setFechaAgenda(fechaHoyBogota())}>Hoy</button>
             </div>
-            {agenda.length === 0 && !loading && <p className="rp-empty">No hay citas agendadas para este día.</p>}
-
-            {agenda.length > 0 && (
-              <div className="rp-barbero-block">
-                <table className="rp-tabla">
-                  <thead>
-                    <tr>
-                      <th>Hora</th><th>Barbero</th><th>Cliente</th><th>Servicios</th><th>Estado</th><th>Acción</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {[...agenda].sort((a, b) => a.hora.localeCompare(b.hora)).map(c => {
-                      const barbero = barberos.find(b => b.id === c.barberoId);
-                      return (
-                        <tr key={c.id}>
-                          <td className="rp-td-hora">{c.hora}</td>
-                          <td>{barbero?.nombre || "Sin asignar"}</td>
-                          <td>{c.usuario?.nombre}{c.usuario?.telefono && <div className="rp-td-sub">📞 {c.usuario.telefono}</div>}</td>
-                          <td className="rp-td-servicios">{c.servicios.map(cs => cs.servicio.nombre).join(', ')}</td>
-                          <td><span className={`rp-estado rp-estado-${c.estado.toLowerCase()}`}>{c.estado === 'NO_ASISTIO' ? 'NO ASISTIÓ · SIN COBRO' : c.estado}</span>{c.notaNoAsistencia && <div className="rp-td-sub rp-no-show-note">{c.notaNoAsistencia}</div>}</td>
-                          <td>
-                            {c.estado === 'PENDIENTE' && (
-                              <button className="rp-btn-mini" disabled={cambiandoEstadoId === c.id} onClick={() => cambiarEstadoCita(c.id, 'CONFIRMADA')}>Confirmar</button>
-                            )}
-                            {c.estado === 'CONFIRMADA' && (
-                              <button className="rp-btn-mini rp-btn-mini-ok" disabled={cambiandoEstadoId === c.id} onClick={() => cambiarEstadoCita(c.id, 'COMPLETADA')}>Finalizar</button>
-                            )}
-                            {(c.estado === 'COMPLETADA' || c.estado === 'CANCELADA' || c.estado === 'NO_ASISTIO') && <span className="rp-td-sub">—</span>}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+            {errorDisponibilidad && <p className="rp-disponibilidad-alert" role="status">{errorDisponibilidad}</p>}
+            {cierreDelDia?.fecha === fechaAgenda && cierreDelDia.cerrado && <div role="status" style={{ margin: '0 0 18px', padding: '14px 18px', border: '1px solid rgba(192,57,43,.45)', borderLeft: '4px solid #c0392b', borderRadius: 8, color: '#f0ece4', background: 'rgba(192,57,43,.12)' }}>📅 La barbería está cerrada en esta fecha. No se pueden agendar citas.</div>}
+            {agenda.length === 0 && !loading && barberos.length === 0 && <p className="rp-empty">No hay citas agendadas para este día.</p>}
+            {loading && <p className="rp-empty">Actualizando las agendas…</p>}
+            {(barberos.length > 0 || citasSinBarbero.length > 0) && (
+              <div className="rp-agenda-board" aria-label="Agendas de todos los barberos">
+                {agendasPorBarbero.map(({ barbero, citas, disponibilidad }) => (
+                  <section className="rp-barbero-agenda" key={barbero.id}>
+                    <header className="rp-barbero-agenda-head">
+                      <span className="rp-barbero-avatar">{barbero.nombre?.charAt(0)?.toUpperCase() || 'B'}</span>
+                      <div><strong>{barbero.nombre}</strong><span>{barbero.especialidad || 'Barbero'}</span></div>
+                      <span className="rp-barbero-count">{citas.length} {citas.length === 1 ? 'cita' : 'citas'}</span>
+                    </header>
+                    <div className="rp-barbero-agenda-list">
+                      {citas.length === 0 && <p className="rp-agenda-empty">Sin citas para esta fecha</p>}
+                      {citas.map(c => (
+                        <article className={`rp-agenda-cita rp-agenda-cita-${String(c.estado).toLowerCase()}`} key={c.id}>
+                          <div className="rp-agenda-cita-top"><time>{c.hora}</time><span className={`rp-estado rp-estado-${c.estado.toLowerCase()}`}>{c.estado === 'NO_ASISTIO' ? 'NO ASISTIÓ' : c.estado}</span></div>
+                          <strong className="rp-agenda-cliente">{c.usuario?.nombre || 'Cliente'}</strong>
+                          {c.usuario?.telefono && <span className="rp-agenda-cliente-tel">Celular: {c.usuario.telefono}</span>}
+                          <span className="rp-agenda-servicio">{c.servicios.map(cs => cs.servicio.nombre).join(', ')}</span>
+                          {c.notaNoAsistencia && <span className="rp-td-sub rp-no-show-note">{c.notaNoAsistencia}</span>}
+                          <div className="rp-agenda-cita-action">
+                            {c.estado === 'PENDIENTE' && <button className="rp-btn-mini" disabled={cambiandoEstadoId === c.id} onClick={() => cambiarEstadoCita(c.id, 'CONFIRMADA')}>Confirmar</button>}
+                            {c.estado === 'CONFIRMADA' && <button className="rp-btn-mini rp-btn-mini-ok" disabled={cambiandoEstadoId === c.id} onClick={() => cambiarEstadoCita(c.id, 'COMPLETADA')}>Finalizar</button>}
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                    <section className="rp-agenda-slots" aria-label={`Disponibilidad de ${barbero.nombre}`}>
+                      <header className="rp-agenda-slots-head"><div><strong>Espacios libres</strong><span>{servicios.find(s => String(s.id) === servicioDisponibilidadId)?.nombre || 'Servicio seleccionado'}</span></div><b>{disponibilidad?.horariosDisponibles?.length ?? '—'}</b></header>
+                      {disponibilidad?.fechaConsulta === fechaAgenda && disponibilidad?.servicioConsulta === servicioDisponibilidadId ? (
+                        disponibilidad.error ? <p className="rp-slots-message">No se pudo consultar la disponibilidad.</p>
+                          : disponibilidad.horariosDisponibles?.length ? <div className="rp-slot-list">{disponibilidad.horariosDisponibles.map(hora => <span className="rp-slot-chip" key={hora}>{hora}</span>)}</div>
+                            : <p className="rp-slots-message">Sin turnos disponibles para este servicio y fecha.</p>
+                      ) : servicioDisponibilidadId ? <p className="rp-slots-message">Consultando horarios…</p> : <p className="rp-slots-message">Selecciona un servicio para ver los horarios.</p>}
+                    </section>
+                  </section>
+                ))}
+                {citasSinBarbero.length > 0 && (
+                  <section className="rp-barbero-agenda rp-barbero-agenda-unassigned">
+                    <header className="rp-barbero-agenda-head"><span className="rp-barbero-avatar">?</span><div><strong>Sin asignar</strong><span>Requiere gestión</span></div><span className="rp-barbero-count">{citasSinBarbero.length}</span></header>
+                    <div className="rp-barbero-agenda-list">{citasSinBarbero.map(c => <article className="rp-agenda-cita" key={c.id}><div className="rp-agenda-cita-top"><time>{c.hora}</time><span className={`rp-estado rp-estado-${c.estado.toLowerCase()}`}>{c.estado}</span></div><strong className="rp-agenda-cliente">{c.usuario?.nombre || 'Cliente'}</strong><span className="rp-agenda-servicio">{c.servicios.map(cs => cs.servicio.nombre).join(', ')}</span></article>)}</div>
+                  </section>
+                )}
               </div>
             )}
           </div>
@@ -592,7 +662,7 @@ function LoginRecepcion({ onLogin }) {
         <form onSubmit={submit}>
           <label className="rp-field-label">Email</label>
           <input className="rp-login-input" type="email" placeholder="recepcion@lafama.com" value={email} onChange={e => setEmail(e.target.value)} required />
-          <label className="rp-field-label">Contraseña</label>
+          <label className="rp-field-label">Contraseña (mínimo 12 caracteres)</label>
           <input className="rp-login-input" type="password" placeholder="••••••••" value={password} onChange={e => setPassword(e.target.value)} required />
           <button type="submit" className="rp-btn-cobrar" style={{ width: "100%", padding: 14, marginTop: 24, fontSize: 13 }} disabled={loading}>
             {loading ? "Verificando..." : "Ingresar al Panel"}
@@ -608,7 +678,7 @@ function LoginRecepcion({ onLogin }) {
 
 const estilos = `
   :root { --rojo: #c0392b; --rojo-vivo: #e74c3c; --negro: #060606; --negro2: #0f0f0f; --negro3: #181818; --blanco: #f0ece4; --gris: #555; --gris2: #333; --oro: #d4a843; --verde: #27ae60; --verde-claro: #2ecc71; --azul: #2980b9; }
-  .rp-layout, .rp-login-page { min-height: 100vh; width: 100%; overflow-x: hidden; background: var(--negro); color: var(--blanco); font-family: 'Barlow', sans-serif; }
+  .rp-layout, .rp-login-page { min-height: 100vh; min-height: 100dvh; width: 100%; overflow-x: hidden; padding-bottom: env(safe-area-inset-bottom); background: var(--negro); color: var(--blanco); font-family: 'Barlow', sans-serif; }
   .rp-layout button, .rp-layout input, .rp-layout select, .rp-login-page button, .rp-login-page input { font: inherit; }
 
   .rp-topbar { display: flex; justify-content: space-between; align-items: center; padding: 0 28px; height: 68px;
@@ -643,6 +713,28 @@ const estilos = `
   .rp-hint { font-size: 12px; color: rgba(255,255,255,0.55); margin: -4px 0 4px; }
 
   .rp-agenda { display: flex; flex-direction: column; gap: 20px; }
+  .rp-agenda-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); align-items: start; gap: 16px; }
+  .rp-barbero-agenda { min-width: 0; overflow: hidden; border: 1px solid #dce4ed; border-radius: 14px; background: #fff; box-shadow: 0 6px 20px rgba(24,48,74,.07); }
+  .rp-barbero-agenda-head { display: flex; align-items: center; gap: 10px; min-height: 68px; padding: 12px 14px; color: #17212b; background: linear-gradient(135deg,#f5f9fd,#e8f1fa); border-bottom: 1px solid #dce4ed; }
+  .rp-barbero-agenda-head > div { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+  .rp-barbero-agenda-head strong { overflow: hidden; color: #17212b; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+  .rp-barbero-agenda-head > div > span { color: #647386; font-size: 10px; }
+  .rp-barbero-agenda-head .rp-barbero-avatar { flex: 0 0 36px; width: 36px; height: 36px; color: #fff; background: #1769aa; }
+  .rp-barbero-agenda-head .rp-barbero-count { margin-left: auto; padding: 5px 8px; border-radius: 999px; color: #145d99; background: #d9ebfa; font-size: 10px; font-weight: 700; white-space: nowrap; }
+  .rp-barbero-agenda-list { display: flex; flex-direction: column; gap: 10px; max-height: min(68vh, 720px); overflow: auto; padding: 12px; }
+  .rp-agenda-cita { display: flex; min-width: 0; flex-direction: column; gap: 6px; padding: 11px; border: 1px solid #e2e8f0; border-left: 3px solid #b7791f; border-radius: 10px; background: #fff; }
+  .rp-agenda-cita-confirmada { border-left-color: #159447; }
+  .rp-agenda-cita-completada { border-left-color: #1769aa; }
+  .rp-agenda-cita-cancelada, .rp-agenda-cita-no_asistio { border-left-color: #c0392b; }
+  .rp-agenda-cita-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .rp-agenda-cita-top time { color: #17212b; font-family: 'Bebas Neue',sans-serif; font-size: 19px; letter-spacing: .5px; }
+  .rp-agenda-cliente { color: #17212b; font-size: 13px; }
+  .rp-agenda-cliente-tel, .rp-agenda-servicio { color: #647386; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+  .rp-agenda-cita-action { display: flex; justify-content: flex-end; padding-top: 3px; }
+  .rp-agenda-empty { margin: 0; padding: 18px 10px; color: #7b8794; font-size: 12px; text-align: center; }
+  .rp-barbero-agenda-unassigned { border-color: #e3b5b1; }
+  .rp-barbero-agenda-unassigned .rp-barbero-agenda-head { background: #fff1f0; }
+  .rp-barbero-agenda-unassigned .rp-barbero-avatar { background: #c0392b; }
   .rp-agenda-toolbar { display: flex; align-items: center; gap: 10px; font-size: 12px; color: rgba(255,255,255,0.6); }
   .rp-agenda-toolbar input[type="date"] { background: var(--negro2); border: 1px solid rgba(255,255,255,0.15); color: var(--blanco); padding: 8px 10px; font-size: 12px; }
   .rp-barbero-block { background: var(--negro2); border: 1px solid rgba(255,255,255,0.08); overflow: hidden; }
@@ -727,6 +819,7 @@ const estilos = `
     .rp-stats { grid-template-columns: 1fr 1fr; }
   }
   @media (max-width: 768px) {
+    .rp-layout button { touch-action: manipulation; }
     .rp-productos-layout { grid-template-columns: minmax(0, 1fr); }
     .rp-caja-desglose { grid-template-columns: 1fr; }
     .rp-topbar { height: auto; min-height: 64px; padding: 12px 14px; flex-wrap: wrap; gap: 10px; }

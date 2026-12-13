@@ -1,9 +1,10 @@
 const express = require('express')
 const router = express.Router()
-const { registro, crearPersonal, login } = require('../controllers/auth.controller')
+const { registro, crearPersonal, login, logout } = require('../controllers/auth.controller')
 const validate = require('../middlewares/validate.middleware')
-const { registroSchema, personalSchema, loginSchema } = require('../validators/auth.validator')
+const { registroSchema, personalSchema, loginSchema, personalUpdateSchema } = require('../validators/auth.validator')
 const { verificarToken, soloAdmin } = require('../middlewares/auth.middleware');
+const requestLimits = require('../middlewares/rateLimit.middleware')
 const prisma = require('../prisma')
 
 /**
@@ -38,7 +39,7 @@ const prisma = require('../prisma')
  *       400:
  *         description: Email ya registrado o datos inválidos
  */
-router.post('/registro', validate(registroSchema), registro)
+router.post('/registro', requestLimits.registration, validate(registroSchema), registro)
 router.post('/personal', verificarToken, soloAdmin, validate(personalSchema), crearPersonal)
 
 /**
@@ -67,7 +68,28 @@ router.post('/personal', verificarToken, soloAdmin, validate(personalSchema), cr
  *       401:
  *         description: Credenciales incorrectas
  */
-router.post('/login', validate(loginSchema), login)
+router.post('/login', requestLimits.login, validate(loginSchema), login)
+router.post('/logout', logout)
+router.get('/session', verificarToken, async (req, res, next) => {
+  try {
+    const usuario = await prisma.usuario.findUnique({
+      where: { id: Number(req.usuario.id) },
+      select: { id: true, nombre: true, email: true, telefono: true, rol: true },
+    })
+    if (!usuario) return res.status(401).json({ error: 'Sesión no válida' })
+    res.setHeader('Cache-Control', 'no-store')
+    res.json({ usuario })
+  } catch (error) { next(error) }
+})
+router.get('/actividad', verificarToken, soloAdmin, async (req, res, next) => {
+  try {
+    const rawLimit = Number(req.query.limit || 100)
+    const limit = Number.isFinite(rawLimit) ? Math.min(200, Math.max(1, Math.trunc(rawLimit))) : 100
+    const actividad = await prisma.$queryRaw`SELECT "actorUsuarioId", "actorRol", "actorBarberoId", "metodo", "ruta", "estadoHttp", "createdAt" FROM "RegistroActividad" ORDER BY "createdAt" DESC LIMIT ${limit}`
+    res.setHeader('Cache-Control', 'no-store')
+    res.json(actividad)
+  } catch (error) { next(error) }
+})
 
 module.exports = router
 
@@ -77,14 +99,16 @@ const { getAppBaseUrl } = require('../config/publicUrls')
 
 // Google OAuth
 router.get('/google',
+  requestLimits.googleLogin,
   (req, res, next) => {
     if (!passport.googleOAuthEnabled) return res.status(503).json({ error: 'El inicio con Google no está configurado' })
     next()
   },
-  passport.authenticate('google', { scope: ['profile', 'email'] })
+  passport.authenticate('google', { scope: ['profile', 'email'], state: true })
 )
 
 router.get('/google/callback',
+  requestLimits.googleLogin,
   (req, res, next) => {
     if (!passport.googleOAuthEnabled) return res.status(503).json({ error: 'El inicio con Google no está configurado' })
     next()
@@ -92,8 +116,9 @@ router.get('/google/callback',
   passport.authenticate('google', { session: false, failureRedirect: `${getAppBaseUrl() || ''}/login?error=true` }),
   (req, res) => {
     const { token, usuario } = req.user
-    const fragment = new URLSearchParams({ token, usuario: JSON.stringify(usuario) }).toString()
-    res.redirect(`${getAppBaseUrl() || '/'}#${fragment}`)
+    const { setUserAuthCookie } = require('../utils/authCookies')
+    setUserAuthCookie(res, token, usuario.rol)
+    res.redirect(`${getAppBaseUrl() || '/'}#oauth=success`)
   }
 )
 
@@ -159,15 +184,12 @@ router.get('/personal', verificarToken, soloAdmin, async (req, res) => {
 
 // Editar una cuenta de personal existente (nombre/email/teléfono/rol,
 // y opcionalmente la contraseña si se quiere resetear).
-router.put('/personal/:id', verificarToken, soloAdmin, async (req, res) => {
+router.put('/personal/:id', verificarToken, soloAdmin, validate(personalUpdateSchema), async (req, res) => {
   try {
     const { nombre, email, telefono, rol, password } = req.body
 
-    if (rol && !['ADMIN', 'RECEPCION', 'PRODUCTOS'].includes(rol)) {
-      return res.status(400).json({ error: "El rol debe ser 'ADMIN', 'RECEPCION' o 'PRODUCTOS'" })
-    }
-
     const id = Number(req.params.id)
+    if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'Identificador de usuario inválido' })
     if (String(req.usuario?.id) === String(id) && rol && rol !== 'ADMIN') {
       return res.status(400).json({ error: 'No puedes quitarte tu propio acceso de administrador' })
     }
@@ -183,11 +205,11 @@ router.put('/personal/:id', verificarToken, soloAdmin, async (req, res) => {
     const data = { nombre, email, telefono, rol }
 
     if (password) {
-      if (password.length < 6) {
-        return res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres' })
+      if (password.length < 12 || password.length > 72) {
+        return res.status(400).json({ error: 'La contraseña debe tener entre 12 y 72 caracteres' })
       }
       const bcrypt = require('bcryptjs')
-      data.password = await bcrypt.hash(password, 10)
+      data.password = await bcrypt.hash(password, 12)
     }
 
     const actualizado = await prisma.usuario.update({
