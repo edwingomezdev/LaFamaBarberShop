@@ -256,6 +256,6 @@ process.on('uncaughtException', (err) => {
 })
 
 process.on('unhandledRejection', (reason) => {
-  logger.error({ reason }, 'unhandledRejection — cerrando proceso')
+  logger.error({ err: reason }, 'unhandledRejection — cerrando proceso')
   process.exit(1)
 })
