@@ -949,16 +949,16 @@ const obtenerAgendaBarbero = async ({ barberoId, fecha, servicioId }) => {
  * ni loguearse) para poder asociarle la cita, ya que Cita siempre
  * requiere un Usuario.
  */
-const buscarOCrearClienteWalkIn = async ({ nombre, telefono }) => {
+const buscarOCrearClienteWalkIn = async ({ nombre, telefono }, db = prisma) => {
   if (!telefono) throw createError(400, 'El teléfono del cliente es requerido')
 
-  const existente = await prisma.usuario.findFirst({ where: { telefono } })
+  const existente = await db.usuario.findFirst({ where: { telefono } })
   if (existente) return existente
 
   const passwordAleatoria = crypto.randomBytes(16).toString('hex')
   const passwordHash = await bcrypt.hash(passwordAleatoria, 10)
 
-  return prisma.usuario.create({
+  return db.usuario.create({
     data: {
       nombre: nombre || `Cliente ${telefono}`,
       email: `walkin-${telefono}-${Date.now()}@lafama.local`,
@@ -970,20 +970,26 @@ const buscarOCrearClienteWalkIn = async ({ nombre, telefono }) => {
 }
 
 /**
- * Registra en el mostrador a un cliente que llegó sin cita.
- * A diferencia de `agendar()`, no valida contra los slots
- * calculados (recepción está viendo al cliente físicamente ahí),
- * pero sí valida que el barbero y los servicios existan y sean
- * compatibles entre sí.
+ * Registra en el mostrador a un cliente sin reserva previa, únicamente
+ * dentro de un espacio disponible de hoy. La disponibilidad se vuelve a
+ * comprobar bajo bloqueo para impedir cruces con citas simultáneas.
  */
-const agendarWalkIn = async ({ barberoId, servicioIds, clienteNombre, clienteTelefono }) => {
+const agendarWalkIn = async ({ barberoId, servicioIds, clienteNombre, clienteTelefono, fecha, hora }) => {
   const barberoIdNumber = Number(barberoId)
   const servicioIdsNumber = (servicioIds || []).map(Number)
 
   if (!Number.isInteger(barberoIdNumber)) throw createError(400, 'barberoId no es válido')
   if (servicioIdsNumber.length === 0) throw createError(400, 'Debes seleccionar al menos un servicio')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(fecha || '')) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(hora || ''))) {
+    throw createError(400, 'Selecciona una fecha y hora disponible')
+  }
 
   validarServiciosRepetidos(servicioIdsNumber)
+
+  const fechaBogota = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date())
+  if (fecha !== fechaBogota) throw createError(400, 'Los clientes sin cita solo se pueden agendar para hoy')
 
   const barbero = await prisma.barbero.findUnique({ where: { id: barberoIdNumber }, select: { id: true, activo: true } })
   if (!barbero || !barbero.activo) throw createError(400, 'Barbero no disponible')
@@ -992,33 +998,38 @@ const agendarWalkIn = async ({ barberoId, servicioIds, clienteNombre, clienteTel
   validarServiciosExistentes(servicioIdsNumber, servicios)
   await validarCompatibilidad(servicios)
 
-  const fechaBogota = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).format(new Date())
   if (await configuracionService.obtenerCierrePorFecha(fechaBogota)) {
     throw createError(409, 'La barbería está cerrada en esta fecha; no se puede registrar una cita sin reserva')
   }
 
-  const cliente = await buscarOCrearClienteWalkIn({ nombre: clienteNombre, telefono: clienteTelefono })
+  const duracionTotal = calcularDuracionTotal(servicios)
+  return prisma.$transaction(async (tx) => {
+    const bookingLock = `lafama:${barberoIdNumber}:${fecha}`
+    await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))::text', bookingLock)
 
-  const ahoraUTC = new Date()
-  const ahoraBogota = new Date(ahoraUTC.getTime() - 5 * 60 * 60 * 1000)
-  const fecha = new Date(Date.UTC(
-    ahoraBogota.getUTCFullYear(), ahoraBogota.getUTCMonth(), ahoraBogota.getUTCDate()
-  ))
-  const hora = `${String(ahoraBogota.getUTCHours()).padStart(2, '0')}:${String(ahoraBogota.getUTCMinutes()).padStart(2, '0')}`
-
-  return prisma.cita.create({
-    data: {
-      usuarioId: cliente.id,
-      barberoId: barberoIdNumber,
+    const espaciosDisponibles = await availabilityEngine.getAvailableSlots(
+      barberoIdNumber,
       fecha,
-      hora,
-      estado: 'CONFIRMADA',
-      nota: 'Cliente registrado en mostrador por recepción',
-      servicios: { create: servicioIdsNumber.map(id => ({ servicio: { connect: { id } } })) },
-    },
-    include: CITA_INCLUDE,
+      duracionTotal,
+      { stepMinutes: 15 }
+    )
+    if (!espaciosDisponibles.includes(hora)) {
+      throw createError(409, 'Ese espacio ya no está disponible. Actualiza la disponibilidad y elige otro horario.')
+    }
+
+    const cliente = await buscarOCrearClienteWalkIn({ nombre: clienteNombre, telefono: clienteTelefono }, tx)
+    return tx.cita.create({
+      data: {
+        usuarioId: cliente.id,
+        barberoId: barberoIdNumber,
+        fecha: new Date(fecha),
+        hora,
+        estado: 'CONFIRMADA',
+        nota: 'Cliente registrado en mostrador por recepción',
+        servicios: { create: servicioIdsNumber.map(id => ({ servicio: { connect: { id } } })) },
+      },
+      include: CITA_INCLUDE,
+    })
   })
 }
 

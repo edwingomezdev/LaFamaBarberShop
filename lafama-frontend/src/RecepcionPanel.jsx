@@ -65,7 +65,10 @@ export default function RecepcionPanel() {
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState(null);
   const [showWalkIn, setShowWalkIn] = useState(false);
-  const [walkInData, setWalkInData] = useState({ clienteNombre: '', clienteTelefono: '', barberoId: '', servicioIds: [] });
+  const [walkInData, setWalkInData] = useState({ clienteNombre: '', clienteTelefono: '', barberoId: '', servicioIds: [], hora: '' });
+  const [walkInSlots, setWalkInSlots] = useState([]);
+  const [walkInSlotsLoading, setWalkInSlotsLoading] = useState(false);
+  const [walkInSlotsError, setWalkInSlotsError] = useState('');
   const [cambiandoEstadoId, setCambiandoEstadoId] = useState(null);
   const [fechaAgenda, setFechaAgenda] = useState(() => {
     return fechaHoyBogota();
@@ -199,6 +202,36 @@ export default function RecepcionPanel() {
     return () => { disponibilidadRequestRef.current += 1; };
   }, [token, barberos, fechaAgenda, servicioDisponibilidadId, agendaDisponibilidadKey]);
 
+  const walkInServiceIds = walkInData.servicioIds.map(Number).sort((a, b) => a - b).join(',');
+  useEffect(() => {
+    if (!showWalkIn || !walkInData.barberoId || !walkInServiceIds) return undefined;
+
+    const controller = new AbortController();
+    const params = new URLSearchParams({ fecha: fechaHoyBogota(), servicioIds: walkInServiceIds });
+    Promise.resolve().then(() => {
+      if (controller.signal.aborted) return null;
+      setWalkInSlots([]);
+      setWalkInSlotsLoading(true);
+      setWalkInSlotsError('');
+      return fetch(`${API}/citas/slots-disponibles?barberoId=${walkInData.barberoId}&${params}`, { signal: controller.signal });
+    })
+      .then(async response => {
+        if (!response) return;
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'No se pudo consultar la disponibilidad');
+        if (!Array.isArray(data)) throw new Error('La respuesta de disponibilidad no es válida');
+        setWalkInSlots(data);
+      })
+      .catch(error => {
+        if (error.name !== 'AbortError') setWalkInSlotsError(error.message || 'No se pudo consultar la disponibilidad');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setWalkInSlotsLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [showWalkIn, walkInData.barberoId, walkInServiceIds]);
+
   const cambiarEstadoCita = async (citaId, estado) => {
     setCambiandoEstadoId(citaId);
     try {
@@ -288,9 +321,13 @@ export default function RecepcionPanel() {
   };
 
   const toggleServicioWalkIn = (id) => {
+    setWalkInSlots([]);
+    setWalkInSlotsLoading(false);
+    setWalkInSlotsError('');
     setWalkInData(w => ({
       ...w,
       servicioIds: w.servicioIds.includes(id) ? w.servicioIds.filter(x => x !== id) : [...w.servicioIds, id],
+      hora: '',
     }));
   };
 
@@ -298,16 +335,17 @@ export default function RecepcionPanel() {
     if (!walkInData.clienteTelefono) { mostrarToast('El teléfono del cliente es requerido', 'error'); return; }
     if (!walkInData.barberoId) { mostrarToast('Elige un barbero', 'error'); return; }
     if (!walkInData.servicioIds.length) { mostrarToast('Elige al menos un servicio', 'error'); return; }
+    if (!walkInData.hora || !walkInSlots.includes(walkInData.hora)) { mostrarToast('Elige un espacio disponible para hoy', 'error'); return; }
     try {
       const res = await fetch(`${API}/citas/walk-in`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ ...walkInData, barberoId: Number(walkInData.barberoId) }),
+        body: JSON.stringify({ ...walkInData, barberoId: Number(walkInData.barberoId), fecha: fechaHoyBogota() }),
       });
       if (!res.ok) throw new Error((await res.json()).error);
-      mostrarToast('Cliente registrado a la hora actual, ya aparece en la agenda del barbero');
+      mostrarToast(`Cliente agendado hoy a las ${walkInData.hora}`);
       setShowWalkIn(false);
-      setWalkInData({ clienteNombre: '', clienteTelefono: '', barberoId: '', servicioIds: [] });
+      setWalkInData({ clienteNombre: '', clienteTelefono: '', barberoId: '', servicioIds: [], hora: '' });
       cargarDatos();
     } catch (e) {
       mostrarToast(e.message || 'Error al registrar', 'error');
@@ -406,7 +444,7 @@ export default function RecepcionPanel() {
         <button className={`rp-tab ${tab === 'caja' ? 'active' : ''}`} onClick={() => setTab('caja')}><span className="staff-tab-icon" aria-hidden="true">▣</span><span>Caja</span></button>
       </nav>
       <div className="rp-walkin-toolbar">
-        <button className="rp-btn-cobrar rp-btn-walkin" onClick={() => setShowWalkIn(true)} aria-label="Agendar cliente sin cita" title="Agendar cliente sin cita"><span aria-hidden="true">＋</span><span className="rp-walkin-label">Agendar sin cita</span></button>
+        <button className="rp-btn-cobrar rp-btn-walkin" onClick={() => { setWalkInSlots([]); setWalkInSlotsLoading(false); setWalkInSlotsError(''); setShowWalkIn(true); }} aria-label="Agendar cliente sin cita" title="Agendar cliente sin cita"><span aria-hidden="true">＋</span><span className="rp-walkin-label">Agendar sin cita</span></button>
       </div>
 
       <main className="rp-content">
@@ -602,14 +640,14 @@ export default function RecepcionPanel() {
         <div className="rp-modal-overlay" onClick={() => setShowWalkIn(false)}>
           <div className="rp-modal" onClick={e => e.stopPropagation()}>
             <h3>Cliente sin cita</h3>
-            <p className="rp-hint">Se registrará con la hora actual y quedará <strong>CONFIRMADA</strong> directo en la agenda del barbero elegido.</p>
+            <p className="rp-hint">Elige un espacio libre de hoy para el barbero y los servicios seleccionados. La cita quedará <strong>CONFIRMADA</strong>.</p>
             <input placeholder="Nombre del cliente" value={walkInData.clienteNombre}
               onChange={e => setWalkInData(w => ({ ...w, clienteNombre: e.target.value }))} />
             <input placeholder="Teléfono (obligatorio)" value={walkInData.clienteTelefono}
               onChange={e => setWalkInData(w => ({ ...w, clienteTelefono: e.target.value }))} />
 
             <label style={{ fontSize: 12, opacity: 0.7 }}>Barbero</label>
-            <select value={walkInData.barberoId} onChange={e => setWalkInData(w => ({ ...w, barberoId: e.target.value }))}>
+            <select value={walkInData.barberoId} onChange={e => { setWalkInSlots([]); setWalkInSlotsLoading(false); setWalkInSlotsError(''); setWalkInData(w => ({ ...w, barberoId: e.target.value, hora: '' })); }}>
               <option value="">Selecciona un barbero</option>
               {barberos.map(b => <option key={b.id} value={b.id}>{b.nombre}</option>)}
             </select>
@@ -624,9 +662,17 @@ export default function RecepcionPanel() {
               ))}
             </div>
 
+            <label style={{ fontSize: 12, opacity: 0.7 }} htmlFor="rp-walkin-time">Espacio disponible para hoy</label>
+            <select id="rp-walkin-time" value={walkInData.hora} onChange={e => setWalkInData(w => ({ ...w, hora: e.target.value }))} disabled={walkInSlotsLoading || !walkInSlots.length}>
+              <option value="">{walkInSlotsLoading ? 'Consultando espacios…' : 'Selecciona un espacio'}</option>
+              {walkInSlots.map(hora => <option key={hora} value={hora}>{hora}</option>)}
+            </select>
+            {walkInSlotsError && <p className="rp-disponibilidad-alert" role="alert">{walkInSlotsError}</p>}
+            {!walkInSlotsLoading && !walkInSlotsError && walkInData.barberoId && walkInData.servicioIds.length > 0 && !walkInSlots.length && <p className="rp-disponibilidad-alert" role="status">No hay espacios libres hoy para ese barbero y esos servicios. Prueba otro barbero o cambia los servicios.</p>}
+
             <div className="rp-modal-actions">
               <button className="rp-btn-secundario" onClick={() => setShowWalkIn(false)}>Cancelar</button>
-              <button className="rp-btn-cobrar" onClick={registrarWalkIn}>Registrar cliente</button>
+              <button className="rp-btn-cobrar" onClick={registrarWalkIn} disabled={walkInSlotsLoading || !walkInData.hora || !walkInSlots.includes(walkInData.hora)}>Registrar cliente</button>
             </div>
           </div>
         </div>

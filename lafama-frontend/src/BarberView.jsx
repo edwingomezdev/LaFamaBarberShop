@@ -181,13 +181,26 @@ function LoginScreen({ onLogin }) {
       const res = await fetch(`${API}/barberos/login`, {
         method: "POST",
         credentials: "same-origin",
+        cache: "no-store",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ barberoId: Number(selectedBarbero), pin }),
         signal: controller.signal,
       });
       const data = await res.json();
       if (!res.ok) { setError(data.error || "PIN incorrecto"); return; }
-      onLogin(data.barbero);
+      // Confirm that Safari actually accepted the HttpOnly cookie before
+      // leaving the login screen. This avoids a successful PIN followed by
+      // a reload that immediately sends the barber back to login.
+      const sessionResponse = await fetch(`${API}/barberos/sesion`, {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      const sessionData = await sessionResponse.json().catch(() => ({}));
+      if (!sessionResponse.ok || !sessionData.barbero) {
+        setError("El PIN fue aceptado, pero no se pudo guardar la sesión en este navegador. Abre la página en Safari y vuelve a intentarlo.");
+        return;
+      }
+      onLogin(sessionData.barbero);
     } catch {
       setError(controller.signal.aborted ? "El servidor tardó demasiado en responder. Inténtalo otra vez." : "Error de conexión. Inténtalo otra vez.");
     } finally {
@@ -221,6 +234,9 @@ function LoginScreen({ onLogin }) {
         <input
           className="input"
           type="password"
+          inputMode="numeric"
+          pattern="[0-9]*"
+          autoComplete="one-time-code"
           maxLength={4}
           placeholder="••••"
           value={pin}
@@ -684,7 +700,7 @@ if (!barbero) {
           localStorage.setItem("barber_token", AUTH_SESSION_MARKER);
           localStorage.setItem("barbero", JSON.stringify(b));
           setSessionToast({ msg: `Bienvenido, ${b.nombre.split(' ')[0]}`, icon: '✂️' });
-          setTimeout(() => { setBarbero(b); window.location.reload(); }, 600);
+          setBarbero(b);
         }} />
       </>
     );
