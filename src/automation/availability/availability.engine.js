@@ -89,7 +89,9 @@ class AvailabilityEngine {
             prisma.diaDescanso.findFirst({ where: { barberoId: Number(barberoId), fecha: { gte: inicio, lt: fin } } }),
             prisma.cierreBarberia.findUnique({ where: { fecha: inicio } }),
             prisma.bloqueoHorarioBarbero.findMany({ where: { barberoId: Number(barberoId), fecha: inicio } }),
-            appointmentsRepository.getAppointments(Number(barberoId), fecha, options.excludeAppointmentId),
+            options.ignoreAppointments
+                ? Promise.resolve([])
+                : appointmentsRepository.getAppointments(Number(barberoId), fecha, options.excludeAppointmentId),
         ]);
         if (!barbero?.activo || !barbero.aceptaNuevasCitas) return [];
         if (cierreBarberia) return [];

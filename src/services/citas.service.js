@@ -970,11 +970,11 @@ const buscarOCrearClienteWalkIn = async ({ nombre, telefono }, db = prisma) => {
 }
 
 /**
- * Registra en el mostrador a un cliente sin reserva previa, únicamente
- * dentro de un espacio disponible de hoy. La disponibilidad se vuelve a
- * comprobar bajo bloqueo para impedir cruces con citas simultáneas.
+ * Registra en el mostrador una cita futura o un cliente que llegó sin turno.
+ * Recepción puede autorizar sobrecupo, pero siempre se respetan horarios,
+ * cierres, pausas, descansos y bloqueos configurados.
  */
-const agendarWalkIn = async ({ barberoId, servicioIds, clienteNombre, clienteTelefono, fecha, hora }) => {
+const agendarWalkIn = async ({ barberoId, servicioIds, clienteNombre, clienteTelefono, fecha, hora, permitirSobrecupo = false }) => {
   const barberoIdNumber = Number(barberoId)
   const servicioIdsNumber = (servicioIds || []).map(Number)
 
@@ -989,7 +989,7 @@ const agendarWalkIn = async ({ barberoId, servicioIds, clienteNombre, clienteTel
   const fechaBogota = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit',
   }).format(new Date())
-  if (fecha !== fechaBogota) throw createError(400, 'Los clientes sin cita solo se pueden agendar para hoy')
+  if (fecha < fechaBogota) throw createError(400, 'No se pueden registrar citas para una fecha pasada')
 
   const barbero = await prisma.barbero.findUnique({ where: { id: barberoIdNumber }, select: { id: true, activo: true } })
   if (!barbero || !barbero.activo) throw createError(400, 'Barbero no disponible')
@@ -998,7 +998,7 @@ const agendarWalkIn = async ({ barberoId, servicioIds, clienteNombre, clienteTel
   validarServiciosExistentes(servicioIdsNumber, servicios)
   await validarCompatibilidad(servicios)
 
-  if (await configuracionService.obtenerCierrePorFecha(fechaBogota)) {
+  if (await configuracionService.obtenerCierrePorFecha(fecha)) {
     throw createError(409, 'La barbería está cerrada en esta fecha; no se puede registrar una cita sin reserva')
   }
 
@@ -1007,14 +1007,17 @@ const agendarWalkIn = async ({ barberoId, servicioIds, clienteNombre, clienteTel
     const bookingLock = `lafama:${barberoIdNumber}:${fecha}`
     await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))::text', bookingLock)
 
+    const opcionesDisponibilidad = { stepMinutes: 15, ignoreAppointments: Boolean(permitirSobrecupo) }
     const espaciosDisponibles = await availabilityEngine.getAvailableSlots(
       barberoIdNumber,
       fecha,
       duracionTotal,
-      { stepMinutes: 15 }
+      opcionesDisponibilidad
     )
     if (!espaciosDisponibles.includes(hora)) {
-      throw createError(409, 'Ese espacio ya no está disponible. Actualiza la disponibilidad y elige otro horario.')
+      throw createError(409, permitirSobrecupo
+        ? 'Ese horario está fuera de las horas de trabajo, coincide con un descanso o bloqueo, o ya pasó. Elige otro.'
+        : 'Ese espacio ya no está disponible. Actualiza la disponibilidad o autoriza el sobrecupo si el barbero puede atender.')
     }
 
     const cliente = await buscarOCrearClienteWalkIn({ nombre: clienteNombre, telefono: clienteTelefono }, tx)
@@ -1025,7 +1028,10 @@ const agendarWalkIn = async ({ barberoId, servicioIds, clienteNombre, clienteTel
         fecha: new Date(fecha),
         hora,
         estado: 'CONFIRMADA',
-        nota: 'Cliente registrado en mostrador por recepción',
+        nota: permitirSobrecupo
+          ? 'Cliente registrado en mostrador por recepción con sobrecupo autorizado'
+          : 'Cliente registrado en mostrador por recepción',
+        calendarSyncStatus: 'PENDIENTE',
         servicios: { create: servicioIdsNumber.map(id => ({ servicio: { connect: { id } } })) },
       },
       include: CITA_INCLUDE,
