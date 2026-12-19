@@ -159,6 +159,14 @@
 }
 .rp-layout.staff-theme .rp-walkin-toolbar { display: flex; justify-content: flex-end; padding: 10px clamp(16px,3vw,32px) 0; }
 .rp-layout.staff-theme .rp-btn-walkin { display: inline-flex; align-items: center; justify-content: center; gap: 7px; margin: 0; padding: 10px 16px; border-radius: 9px; white-space: nowrap; }
+.rp-layout.staff-theme .rp-walkin-agenda { padding: 12px; border: 1px solid #dce4ed; border-radius: 10px; background: #f7f9fc; }
+.rp-layout.staff-theme .rp-walkin-agenda-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #172b3d; }
+.rp-layout.staff-theme .rp-walkin-agenda-head span,
+.rp-layout.staff-theme .rp-walkin-agenda > p { color: #647386; font-size: 12px; }
+.rp-layout.staff-theme .rp-walkin-slot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 7px; max-height: 180px; overflow-y: auto; overscroll-behavior: contain; padding: 2px; }
+.rp-layout.staff-theme .rp-walkin-slot { min-height: 38px; border: 1px solid #cbdceb; border-radius: 8px; background: #fff; color: #145d99; font: inherit; font-size: 13px; cursor: pointer; transition: background .16s ease, color .16s ease, border-color .16s ease; }
+.rp-layout.staff-theme .rp-walkin-slot:hover,
+.rp-layout.staff-theme .rp-walkin-slot.selected { border-color: #1769aa; background: #1769aa; color: #fff; }
 .rp-layout.staff-theme .rp-btn-mini {
   width: 106px;
   min-height: 40px;
@@ -328,6 +336,17 @@
 .rp-layout.staff-theme .rp-toast.error { border-left-color: #c0392b; }
 
 @media (max-width: 768px) {
+  .rp-layout.staff-theme .rp-modal-overlay {
+    align-items: flex-start; overflow-y: auto; overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch; touch-action: pan-y;
+    padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+  }
+  .rp-layout.staff-theme .rp-modal {
+    width: min(100%, 520px); max-height: calc(100vh - 28px);
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 28px);
+    margin-block: auto; overflow-y: auto; overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch; scrollbar-gutter: stable;
+  }
   .screen.staff-theme {
     width: 100%; min-width: 0; min-height: 100dvh; padding: 0 0 env(safe-area-inset-bottom);
     background: #f1f4f8;

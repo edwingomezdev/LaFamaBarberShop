@@ -671,9 +671,15 @@ export default function RecepcionPanel() {
             <label style={{ fontSize: 12, opacity: 0.7 }} htmlFor="rp-walkin-time">Hora de la cita</label>
             <input id="rp-walkin-time" type="time" step="900" value={walkInData.hora}
               onChange={e => setWalkInData(w => ({ ...w, hora: e.target.value, permitirSobrecupo: false }))} />
-            {walkInSlots.length > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }} aria-label="Horarios disponibles">
-              {walkInSlots.map(hora => <button type="button" key={hora} className="rp-btn-secundario" onClick={() => setWalkInData(w => ({ ...w, hora, permitirSobrecupo: false }))}>{hora}</button>)}
-            </div>}
+            <p className="rp-hint">Escribe la hora o selecciónala en la agenda disponible.</p>
+            {walkInSlotsLoading && <p className="rp-slots-message" role="status">Consultando agenda…</p>}
+            {walkInSlots.length > 0 && <section className="rp-walkin-agenda" aria-label="Agenda disponible">
+              <header className="rp-walkin-agenda-head"><strong>Agenda disponible</strong><span>{walkInSlots.length} horarios</span></header>
+              <p>Selecciona una hora libre para completar el campo.</p>
+              <div className="rp-walkin-slot-grid">
+                {walkInSlots.map(hora => <button type="button" key={hora} className={`rp-walkin-slot ${walkInData.hora === hora ? 'selected' : ''}`} aria-pressed={walkInData.hora === hora} onClick={() => setWalkInData(w => ({ ...w, hora, permitirSobrecupo: false }))}>{hora}</button>)}
+              </div>
+            </section>}
             {walkInSlotsError && <p className="rp-disponibilidad-alert" role="alert">{walkInSlotsError}</p>}
             {!walkInSlotsLoading && !walkInSlotsError && walkInData.barberoId && walkInData.servicioIds.length > 0 && !walkInSlots.length && <p className="rp-disponibilidad-alert" role="status">No hay horarios libres para esa fecha y combinación. Puedes elegir una hora manual y autorizar un sobrecupo si el barbero sí puede atender.</p>}
             {walkInData.hora && !walkInSlotsLoading && <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12, lineHeight: 1.4 }}>
