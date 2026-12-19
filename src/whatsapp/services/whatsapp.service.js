@@ -3,6 +3,25 @@ const metaConfig = require("../../config/meta.config");
 
 class WhatsAppService {
 
+    async sendMessage(to, message) {
+        if (typeof message === 'string') return this.sendTextMessage(to, message)
+        if (!message || message.type !== 'interactive') {
+            return this.sendTextMessage(to, message?.fallbackText || 'No pude mostrar las opciones. Escríbenos y te ayudamos.')
+        }
+
+        const url = `https://graph.facebook.com/${metaConfig.graphApiVersion}/${metaConfig.phoneNumberId}/messages`
+        const body = {
+            messaging_product: 'whatsapp',
+            to,
+            type: 'interactive',
+            interactive: message.interactive,
+        }
+        const response = await axios.post(url, body, {
+            headers: { Authorization: `Bearer ${metaConfig.accessToken}`, 'Content-Type': 'application/json' },
+        })
+        return response.data
+    }
+
     async sendTextMessage(to, message) {
 
         const url =

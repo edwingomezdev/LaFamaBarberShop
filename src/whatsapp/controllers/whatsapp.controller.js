@@ -55,8 +55,7 @@ class WhatsAppController {
                 return res.sendStatus(401);
             }
 
-            // El canal oficial de WhatsApp se mantiene como contacto manual/link.
-            // No responder mensajes automáticamente salvo activación explícita.
+            // La automatización solo procesa mensajes cuando está activada explícitamente.
             if (process.env.WHATSAPP_AUTOMATION_ENABLED !== 'true') {
                 console.log('Webhook WhatsApp aceptado; respuestas automáticas desactivadas.');
                 return res.sendStatus(200);
@@ -83,10 +82,19 @@ class WhatsAppController {
                 if (messageId && recentMessages.has(messageId)) continue;
                 if (messageId) recentMessages.set(messageId, now + MESSAGE_DEDUPE_TTL_MS);
 
-                const buttonPayload = message.interactive?.button_reply?.id || message.button?.payload
+                const buttonPayload = message.interactive?.button_reply?.id
+                    || message.interactive?.list_reply?.id
+                    || message.button?.payload
                 let reply
                 if (buttonPayload) {
-                    reply = await citasWhatsAppService.procesarBoton(message.from, buttonPayload)
+                    if (String(buttonPayload).startsWith('CITA_')) {
+                        reply = await citasWhatsAppService.procesarBoton(message.from, buttonPayload)
+                    } else {
+                        const response = await automationService.handleInteractive(message.from, buttonPayload)
+                        reply = response
+                            ? responseFormatter.format(response)
+                            : 'Esa opción ya venció. Escribe *hola* para comenzar de nuevo.'
+                    }
                 } else if (message.type === 'text') {
                     const text = message.text?.body?.trim() || ''
                     const context = await require('../../automation/conversation/conversation.manager').get(message.from)
@@ -98,7 +106,7 @@ class WhatsAppController {
                     continue
                 }
                 if (reply) {
-                    await whatsappService.sendTextMessage(message.from, typeof reply === 'string' ? reply : reply);
+                    await whatsappService.sendMessage(message.from, reply);
                     console.log("Respuesta automática de WhatsApp enviada.");
                 }
             }

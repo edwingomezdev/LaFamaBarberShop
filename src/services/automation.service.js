@@ -108,9 +108,12 @@ class AutomationService {
 
     }
 
-    async processSelectService(phone, message) {
+    async processSelectService(phone, message, selectedId = null) {
 
-        const service = await this.findService(message);
+        const listedServices = selectedId === null ? null : await serviciosService.listar();
+        const service = selectedId === null
+            ? await this.findService(message)
+            : listedServices.find(item => String(item.id) === String(selectedId));
 
         if (!service) {
             return {
@@ -136,9 +139,12 @@ class AutomationService {
     }
 
 
-    async processSelectBarber(phone, message) {
+    async processSelectBarber(phone, message, selectedId = null) {
 
-        const barber = await this.findBarber(message);
+        const listedBarbers = selectedId === null ? null : await barberosService.listar();
+        const barber = selectedId === null
+            ? await this.findBarber(message)
+            : listedBarbers.find(item => String(item.id) === String(selectedId));
 
         if (!barber) {
             return {
@@ -155,6 +161,14 @@ class AutomationService {
         return {
             success: true,
             message: `Perfecto, elegiste a *${barber.nombre}*. ¿Qué día quieres tu cita? Puedes escribir *mañana*, *pasado mañana* o una fecha como *12/10/2026*.`,
+            ui: {
+                type: 'buttons',
+                buttons: [
+                    { id: 'DATE:TODAY', title: 'Hoy' },
+                    { id: 'DATE:TOMORROW', title: 'Mañana' },
+                    { id: 'DATE:OTHER', title: 'Otra fecha' },
+                ],
+            },
         };
 
     }
@@ -187,7 +201,15 @@ class AutomationService {
         if (slots.length === 0) {
             return {
                 success: false,
-                    message: `No encontré horarios disponibles con ${context.barber.nombre} ese día. Dime otra fecha, por ejemplo *mañana* o *12/10/2026*.`,
+                message: `No encontré horarios disponibles con ${context.barber.nombre} ese día. Dime otra fecha, por ejemplo *mañana* o *12/10/2026*.`,
+                ui: {
+                    type: 'buttons',
+                    buttons: [
+                        { id: 'DATE:TODAY', title: 'Hoy' },
+                        { id: 'DATE:TOMORROW', title: 'Mañana' },
+                        { id: 'DATE:OTHER', title: 'Otra fecha' },
+                    ],
+                },
             };
         }
 
@@ -257,7 +279,14 @@ class AutomationService {
 
         return {
             success: true,
-            message: `Confirma tu reserva:\n👤 ${nombre}\n📞 ${phone}\n💈 ${context.service.nombre}\n✂️ ${context.barber.nombre}\n📅 ${context.date} a las ${context.time}\n\nAl confirmar, aceptas recibir por este WhatsApp un recordatorio de esta cita con opciones para confirmar asistencia, cambiarla o cancelarla. Escribe *CONFIRMAR* para reservar.`,
+            message: `Confirma tu reserva:\n👤 ${nombre}\n📞 ${phone}\n💈 ${context.service.nombre}\n✂️ ${context.barber.nombre}\n📅 ${context.date} a las ${context.time}\n\nAl confirmar, aceptas recibir por este WhatsApp un recordatorio de esta cita con opciones para confirmar asistencia, cambiarla o cancelarla.`,
+            ui: {
+                type: 'buttons',
+                buttons: [
+                    { id: 'BOOKING:CONFIRM', title: 'Confirmar cita' },
+                    { id: 'BOOKING:CANCEL', title: 'Cancelar' },
+                ],
+            },
         };
     }
 
@@ -391,6 +420,77 @@ class AutomationService {
 
         }
 
+    }
+
+    async handleInteractive(phone, payload) {
+        const value = String(payload || '')
+        const context = await conversationManager.get(phone)
+
+        if (value === 'MENU:BOOK' || value === 'MENU:SERVICES') {
+            await conversationManager.clear(phone)
+            return this.chat({ phone, message: value === 'MENU:BOOK' ? 'reservar' : 'servicios' })
+        }
+        if (value === 'DATE:TODAY' || value === 'DATE:TOMORROW') {
+            if (context.step !== CONVERSATION_STEPS.SELECT_DATE) {
+                return { success: false, message: 'Esa selección de fecha ya venció. Escribe *hola* para comenzar de nuevo.' }
+            }
+            return this.processSelectDate(phone, context, value === 'DATE:TODAY' ? 'hoy' : 'mañana')
+        }
+        if (value === 'DATE:OTHER') {
+            if (context.step !== CONVERSATION_STEPS.SELECT_DATE) {
+                return { success: false, message: 'Esa selección de fecha ya venció. Escribe *hola* para comenzar de nuevo.' }
+            }
+            const exampleDate = dateParser.addDays(dateParser.todayBogota(), 2).split('-').reverse().join('/')
+            return { success: true, message: `Escribe la fecha que prefieres, por ejemplo *${exampleDate}*. También puedes escribir *cancelar* para salir.` }
+        }
+
+        let match = /^SERVICE:(\d+)$/.exec(value)
+        if (match) {
+            if (context.step !== CONVERSATION_STEPS.SELECT_SERVICE) return { success: false, message: 'Esa selección de servicio ya venció. Escribe *hola* para comenzar de nuevo.' }
+            return this.processSelectService(phone, '', match[1])
+        }
+
+        match = /^BARBER:(\d+)$/.exec(value)
+        if (match) {
+            if (context.step !== CONVERSATION_STEPS.SELECT_BARBER) return { success: false, message: 'Esa selección de barbero ya venció. Escribe *hola* para comenzar de nuevo.' }
+            return this.processSelectBarber(phone, '', match[1])
+        }
+
+        match = /^TIME:(\d+)$/.exec(value)
+        if (match) {
+            if (context.step !== CONVERSATION_STEPS.SELECT_TIME) return { success: false, message: 'Esa selección de hora ya venció. Escribe *hola* para comenzar de nuevo.' }
+            return this.processSelectTime(phone, context, String(Number(match[1]) + 1))
+        }
+
+        match = /^PAGE:(SERVICES|BARBERS|SLOTS):(\d+)$/.exec(value)
+        if (match) {
+            const [, kind, pageText] = match
+            const page = Number(pageText)
+            if (kind === 'SERVICES') {
+                if (context.step !== CONVERSATION_STEPS.SELECT_SERVICE) return { success: false, message: 'Esa lista de servicios ya venció. Escribe *hola* para comenzar de nuevo.' }
+                return { success: true, message: 'Más servicios disponibles:', data: await this.getServices(), ui: { page } }
+            }
+            if (kind === 'BARBERS') {
+                if (context.step !== CONVERSATION_STEPS.SELECT_BARBER) return { success: false, message: 'Esa lista de barberos ya venció. Escribe *hola* para comenzar de nuevo.' }
+                return { success: true, message: 'Más barberos disponibles:', data: await this.getBarbers(), ui: { page } }
+            }
+            if (context.step !== CONVERSATION_STEPS.SELECT_TIME || !Array.isArray(context.availableSlots)) {
+                return { success: false, message: 'La lista de horarios venció. Escribe *mañana* o una fecha para consultar de nuevo.' }
+            }
+            return { success: true, message: 'Más horarios disponibles:', data: context.availableSlots, ui: { page } }
+        }
+
+        if (value === 'BOOKING:CONFIRM') {
+            if (context.step !== CONVERSATION_STEPS.CONFIRM_BOOKING) return { success: false, message: 'La confirmación venció. Escribe *hola* para consultar de nuevo.' }
+            return this.processConfirmation(phone, context, 'CONFIRMAR')
+        }
+        if (value === 'BOOKING:CANCEL') {
+            if (context.step !== CONVERSATION_STEPS.CONFIRM_BOOKING) return { success: false, message: 'La opción de cancelación venció. Escribe *hola* para comenzar de nuevo.' }
+            await conversationManager.clear(phone)
+            return { success: true, message: 'No registré la cita. Cuando quieras, puedes comenzar de nuevo.', data: (await this.getMenu()).data }
+        }
+
+        return null
     }
 
     async chat({ phone, message }) {
