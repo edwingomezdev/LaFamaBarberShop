@@ -17,10 +17,10 @@ class AppointmentsRepository {
         return { inicio, fin };
     }
 
-    async getAppointments(barberoId, fecha, excludeAppointmentId = null) {
+    async getAppointments(barberoId, fecha, excludeAppointmentId = null, db = prisma) {
         const { inicio, fin } = this.getRangoDelDia(fecha);
 
-        return prisma.cita.findMany({
+        return db.cita.findMany({
             where: {
                 barberoId,
                 fecha: {

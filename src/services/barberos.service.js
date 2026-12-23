@@ -3,6 +3,7 @@ const prisma = require('../prisma')
 const { createError } = require('../middlewares/error.middleware')
 const BARBERO_PUBLIC_SELECT = require('../utils/barberoPublicSelect')
 const availabilityEngine = require('../automation/availability/availability.engine')
+const scheduleLocks = require('./scheduleLocks.service')
 
 const PIN_REGEX = /^\d{4}$/
 
@@ -36,11 +37,16 @@ const actualizar = async (id, { nombre, especialidad, descripcion, foto, activo,
   const data = { nombre, especialidad, descripcion, foto, activo, orden }
   if (typeof aceptaNuevasCitas === 'boolean') data.aceptaNuevasCitas = aceptaNuevasCitas
   if (pin) data.pin = await hashPin(pin)
-  return prisma.barbero.update({ where: { id: Number(id) }, data, select: BARBERO_PUBLIC_SELECT })
+  return prisma.$transaction(async (tx) => {
+    await scheduleLocks.lockBarberControl(tx, id)
+    return tx.barbero.update({ where: { id: Number(id) }, data, select: BARBERO_PUBLIC_SELECT })
+  })
 }
 
-const eliminar = (id) =>
-  prisma.barbero.update({ where: { id: Number(id) }, data: { activo: false } })
+const eliminar = (id) => prisma.$transaction(async (tx) => {
+  await scheduleLocks.lockBarberControl(tx, id)
+  return tx.barbero.update({ where: { id: Number(id) }, data: { activo: false } })
+})
 
 const reordenar = (orden) =>
   prisma.$transaction(
@@ -67,24 +73,26 @@ const crearDiaDescanso = async (barberoId, { fecha, motivo, horaInicio, horaFin 
     throw createError(400, 'La hora final debe ser posterior a la inicial')
   }
 
-  const inicioDia = fechaUTC
-  const finDia = new Date(inicioDia.getTime() + 24 * 60 * 60 * 1000)
-  const citas = await prisma.cita.findMany({
-    where: { barberoId: Number(barberoId), fecha: { gte: inicioDia, lt: finDia }, estado: { in: ['PENDIENTE', 'CONFIRMADA'] } },
-    include: { servicios: { include: { servicio: { select: { duracion: true } } } } },
-  })
-  const desde = horaInicio ? Number(horaInicio.slice(0, 2)) * 60 + Number(horaInicio.slice(3)) : 0
-  const hasta = horaFin ? Number(horaFin.slice(0, 2)) * 60 + Number(horaFin.slice(3)) : 24 * 60
-  const conflicto = citas.some((cita) => {
-    const empieza = Number(cita.hora.slice(0, 2)) * 60 + Number(cita.hora.slice(3, 5))
-    const duracion = cita.servicios.reduce((total, item) => total + Number(item.servicio?.duracion || 0), 0)
-    return empieza < hasta && empieza + duracion > desde
-  })
-  if (conflicto) throw createError(409, 'Ese horario tiene citas pendientes o confirmadas. Reprográmalas o cancélalas antes de bloquearlo.')
-
   try {
-    return await prisma.diaDescanso.create({
-      data: { barberoId: Number(barberoId), fecha: fechaUTC, motivo, horaInicio: horaInicio || null, horaFin: horaFin || null },
+    return await prisma.$transaction(async (tx) => {
+      await scheduleLocks.lockBookingWindow(tx, barberoId, fecha)
+      const inicioDia = fechaUTC
+      const finDia = new Date(inicioDia.getTime() + 24 * 60 * 60 * 1000)
+      const citas = await tx.cita.findMany({
+        where: { barberoId: Number(barberoId), fecha: { gte: inicioDia, lt: finDia }, estado: { in: ['PENDIENTE', 'CONFIRMADA'] } },
+        include: { servicios: { include: { servicio: { select: { duracion: true } } } } },
+      })
+      const desde = horaInicio ? Number(horaInicio.slice(0, 2)) * 60 + Number(horaInicio.slice(3)) : 0
+      const hasta = horaFin ? Number(horaFin.slice(0, 2)) * 60 + Number(horaFin.slice(3)) : 24 * 60
+      const conflicto = citas.some((cita) => {
+        const empieza = Number(cita.hora.slice(0, 2)) * 60 + Number(cita.hora.slice(3, 5))
+        const duracion = cita.servicios.reduce((total, item) => total + Number(item.servicio?.duracion || 0), 0)
+        return empieza < hasta && empieza + duracion > desde
+      })
+      if (conflicto) throw createError(409, 'Ese horario tiene citas pendientes o confirmadas. Reprográmalas o cancélalas antes de bloquearlo.')
+      return tx.diaDescanso.create({
+        data: { barberoId: Number(barberoId), fecha: fechaUTC, motivo, horaInicio: horaInicio || null, horaFin: horaFin || null },
+      })
     })
   } catch (e) {
     if (e.code === 'P2002') throw createError(400, 'Ese barbero ya tiene ese día marcado como descanso')
@@ -102,13 +110,15 @@ const actualizarHorariosBarbero = async (barberoId, horarios) => {
   const existe = await prisma.barbero.findUnique({ where: { id }, select: { id: true } })
   if (!existe) throw createError(404, 'Barbero no encontrado')
 
+  return prisma.$transaction(async (tx) => {
+  await scheduleLocks.lockBarberWeekdays(tx, id, horarios.map((horario) => horario.diaSemana))
   const horariosPorDia = new Map(horarios.map((horario) => [horario.diaSemana, horario]))
   const hoyUtc = new Date()
   hoyUtc.setUTCHours(0, 0, 0, 0)
   const [globales, horariosActuales, citasFuturas] = await Promise.all([
-    prisma.horarioAtencion.findMany(),
-    prisma.horarioBarbero.findMany({ where: { barberoId: id } }),
-    prisma.cita.findMany({
+    tx.horarioAtencion.findMany(),
+    tx.horarioBarbero.findMany({ where: { barberoId: id } }),
+    tx.cita.findMany({
       where: { barberoId: id, fecha: { gte: hoyUtc }, estado: { in: ['PENDIENTE', 'CONFIRMADA'] } },
       include: { servicios: { include: { servicio: { select: { duracion: true } } } } },
     }),
@@ -141,7 +151,7 @@ const actualizarHorariosBarbero = async (barberoId, horarios) => {
     }
   }
 
-  return prisma.$transaction(horarios.map((horario) => {
+  return Promise.all(horarios.map((horario) => {
     const data = {
       usaHorarioGeneral: horario.usaHorarioGeneral,
       abierto: horario.abierto,
@@ -150,12 +160,13 @@ const actualizarHorariosBarbero = async (barberoId, horarios) => {
       pausaInicio: horario.pausaInicio || null,
       pausaFin: horario.pausaFin || null,
     }
-    return prisma.horarioBarbero.upsert({
+    return tx.horarioBarbero.upsert({
       where: { barberoId_diaSemana: { barberoId: id, diaSemana: horario.diaSemana } },
       create: { barberoId: id, diaSemana: horario.diaSemana, ...data },
       update: data,
     })
   }))
+  })
 }
 
 const eliminarDiaDescanso = (id) =>
@@ -198,22 +209,29 @@ const crearBloqueoHorario = async (barberoId, { fecha, horaInicio, horaFin, moti
   const duracion = Number(horaFin.slice(0, 2)) * 60 + Number(horaFin.slice(3))
     - Number(horaInicio.slice(0, 2)) * 60 - Number(horaInicio.slice(3))
   if (!servicio || servicio.duracion !== duracion) throw createError(400, 'El bloqueo debe corresponder a la duración del servicio seleccionado')
-  const slots = await availabilityEngine.getAvailableSlots(Number(barberoId), fecha, duracion, { stepMinutes: 15 })
-  if (!slots.includes(horaInicio)) throw createError(409, 'Ese espacio ya no está libre o queda fuera de tu horario')
-  const traslape = await prisma.bloqueoHorarioBarbero.findFirst({
-    where: { barberoId: Number(barberoId), fecha: inicio, horaInicio: { lt: horaFin }, horaFin: { gt: horaInicio } },
-    select: { id: true },
-  })
-  if (traslape) throw createError(409, 'Ese intervalo ya tiene un bloqueo')
-  return prisma.bloqueoHorarioBarbero.create({
-    data: { barberoId: Number(barberoId), fecha: inicio, horaInicio, horaFin, motivo: motivo?.trim() || null },
+  return prisma.$transaction(async (tx) => {
+    await scheduleLocks.lockBookingWindow(tx, barberoId, fecha)
+    const slots = await availabilityEngine.getAvailableSlots(Number(barberoId), fecha, duracion, { stepMinutes: 15, db: tx })
+    if (!slots.includes(horaInicio)) throw createError(409, 'Ese espacio ya no está libre o queda fuera de tu horario')
+    const traslape = await tx.bloqueoHorarioBarbero.findFirst({
+      where: { barberoId: Number(barberoId), fecha: inicio, horaInicio: { lt: horaFin }, horaFin: { gt: horaInicio } },
+      select: { id: true },
+    })
+    if (traslape) throw createError(409, 'Ese intervalo ya tiene un bloqueo')
+    return tx.bloqueoHorarioBarbero.create({
+      data: { barberoId: Number(barberoId), fecha: inicio, horaInicio, horaFin, motivo: motivo?.trim() || null },
+    })
   })
 }
 
-const eliminarBloqueoHorario = async (id) => {
-  const result = await prisma.bloqueoHorarioBarbero.deleteMany({ where: { id: Number(id) } })
-  if (!result.count) throw createError(404, 'No se encontró ese bloqueo')
+const eliminarBloqueoHorario = async (id) => prisma.$transaction(async (tx) => {
+  const bloqueo = await tx.bloqueoHorarioBarbero.findUnique({ where: { id: Number(id) } })
+  if (!bloqueo) throw createError(404, 'No se encontró ese bloqueo')
+  const fecha = bloqueo.fecha.toISOString().slice(0, 10)
+  await scheduleLocks.lockBookingWindow(tx, bloqueo.barberoId, fecha)
+  const result = await tx.bloqueoHorarioBarbero.deleteMany({ where: { id: bloqueo.id } })
+  if (!result.count) throw createError(409, 'El bloqueo cambió en otra solicitud. Actualiza la agenda.')
   return { eliminado: true }
-}
+})
 
 module.exports = { listar, obtener, crear, actualizar, eliminar, reordenar, listarDiasDescanso, crearDiaDescanso, eliminarDiaDescanso, listarHorariosBarbero, actualizarHorariosBarbero, listarBloqueosHorario, crearBloqueoHorario, eliminarBloqueoHorario }

@@ -427,6 +427,18 @@ model ConversacionWhatsapp {
   @@index([expiresAt])
 }
 
+/// Deduplicación durable de eventos entrantes de WhatsApp entre reinicios y réplicas.
+model WhatsAppWebhookEvent {
+  messageId String   @id
+  status    String   @default("PROCESSING") @db.VarChar(24)
+  response  Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([createdAt])
+  @@index([status, updatedAt])
+}
+
 /// Contador persistente de fallos de autenticación. `key` se guarda como HMAC,
 /// no como dirección IP ni como identificador en texto claro.
 model AuthRateLimit {

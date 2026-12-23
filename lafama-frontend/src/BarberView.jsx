@@ -558,7 +558,9 @@ export default function BarberView() {
       return;
     }
     try {
-      const perm = await Notification.requestPermission();
+      const perm = Notification.permission === 'granted'
+        ? 'granted'
+        : await Notification.requestPermission();
       if (perm !== 'granted') {
         setPushStatus(perm === 'denied' ? 'denied' : 'idle');
         return;
@@ -666,10 +668,10 @@ export default function BarberView() {
       setGuardandoInasistencia(false);
     }
   };
-  const logout = () => {
-  // Desvincula este dispositivo para que un teléfono compartido no siga
-  // mostrando notificaciones después de cerrar sesión.
-  void (async () => {
+  const logout = async () => {
+    // Desvincula la cuenta del servidor, pero conserva la suscripción del
+    // navegador. Al volver a entrar, el efecto anterior la registra de nuevo y
+    // no hay que pedir permiso otra vez.
     try {
       const registration = await navigator.serviceWorker?.ready;
       const subscription = await registration?.pushManager?.getSubscription();
@@ -678,18 +680,16 @@ export default function BarberView() {
           method: 'DELETE',
           body: JSON.stringify({ endpoint: subscription.endpoint }),
         });
-        await subscription.unsubscribe();
       }
     } catch { /* cerrar sesión debe funcionar aunque no haya conexión */ }
-  })();
-  setSessionToast({ msg: 'Sesión cerrada', icon: '👋' });
-  fetch(`${API}/auth/logout`, { method: 'POST', credentials: 'same-origin' }).catch(() => {});
-  localStorage.removeItem("barber_token");
-  localStorage.removeItem("barbero");
-  setTimeout(() => { setBarbero(null); setCitas([]); }, 700);
-  clearInterval(intervalRef.current);
-  clearInterval(progressRef.current);
-};
+    setSessionToast({ msg: 'Sesión cerrada', icon: '👋' });
+    await fetch(`${API}/auth/logout`, { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+    localStorage.removeItem("barber_token");
+    localStorage.removeItem("barbero");
+    setTimeout(() => { setBarbero(null); setCitas([]); }, 700);
+    clearInterval(intervalRef.current);
+    clearInterval(progressRef.current);
+  };
 if (!barbero) {
     return (
       <>

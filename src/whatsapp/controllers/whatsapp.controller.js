@@ -4,9 +4,62 @@ const automationService = require("../../services/automation.service");
 const citasWhatsAppService = require('../../services/citasWhatsApp.service')
 const responseFormatter = require("../formatters/response.formatter");
 const crypto = require("crypto");
+const prisma = require('../../prisma')
+let lastEventCleanup = 0
 
-const recentMessages = new Map();
-const MESSAGE_DEDUPE_TTL_MS = 24 * 60 * 60 * 1000;
+const claimMessage = async (messageId) => {
+    try {
+        await prisma.whatsAppWebhookEvent.create({ data: { messageId, status: 'PROCESSING' } })
+        return { action: 'process' }
+    } catch (error) {
+        if (error.code !== 'P2002') throw error
+    }
+
+    const existing = await prisma.whatsAppWebhookEvent.findUnique({ where: { messageId } })
+    if (!existing) return claimMessage(messageId)
+    if (existing.status === 'DONE') return { action: 'skip' }
+    if (existing.status === 'READY_TO_SEND') return { action: 'send', response: existing.response }
+    if (existing.status === 'SENDING' && Date.now() - existing.updatedAt.getTime() < 5 * 60 * 1000) return { action: 'skip' }
+    if (existing.status === 'SENDING') {
+        const reclaimed = await prisma.whatsAppWebhookEvent.updateMany({
+            where: { messageId, status: 'SENDING', updatedAt: { lt: new Date(Date.now() - 5 * 60 * 1000) } },
+            data: { status: 'READY_TO_SEND' },
+        })
+        if (reclaimed.count) return { action: 'send', response: existing.response }
+        return { action: 'skip' }
+    }
+    if (existing.status === 'PROCESSING' && Date.now() - existing.updatedAt.getTime() < 5 * 60 * 1000) return { action: 'skip' }
+
+    const claimed = await prisma.whatsAppWebhookEvent.updateMany({
+        where: {
+            messageId,
+            OR: [
+                { status: 'FAILED' },
+                { status: 'PROCESSING', updatedAt: { lt: new Date(Date.now() - 5 * 60 * 1000) } },
+            ],
+        },
+        data: { status: 'PROCESSING', response: null },
+    })
+    return claimed.count ? { action: 'process' } : { action: 'skip' }
+}
+
+const sendClaimedResponse = async (messageId, phone, response) => {
+    const claimed = await prisma.whatsAppWebhookEvent.updateMany({
+        where: { messageId, status: 'READY_TO_SEND' },
+        data: { status: 'SENDING' },
+    })
+    if (!claimed.count) return
+    try {
+        if (response) await whatsappService.sendMessage(phone, response)
+        await prisma.whatsAppWebhookEvent.update({ where: { messageId }, data: { status: 'DONE' } })
+    } catch (error) {
+        await prisma.whatsAppWebhookEvent.updateMany({
+            where: { messageId, status: 'SENDING' },
+            data: { status: 'READY_TO_SEND' },
+        })
+        throw error
+    }
+}
 
 class WhatsAppController {
 
@@ -72,15 +125,24 @@ class WhatsAppController {
                 return res.sendStatus(200);
             }
 
-            const now = Date.now();
-            for (const [id, expiresAt] of recentMessages) {
-                if (expiresAt <= now) recentMessages.delete(id);
+            if (Date.now() - lastEventCleanup > 24 * 60 * 60 * 1000) {
+                lastEventCleanup = Date.now()
+                void prisma.whatsAppWebhookEvent.deleteMany({
+                    where: { createdAt: { lt: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000) }, status: { in: ['DONE', 'FAILED'] } },
+                }).catch((error) => console.error('No se pudieron depurar eventos antiguos de WhatsApp:', error.message))
             }
 
             for (const message of messages) {
                 messageId = message.id;
-                if (messageId && recentMessages.has(messageId)) continue;
-                if (messageId) recentMessages.set(messageId, now + MESSAGE_DEDUPE_TTL_MS);
+                let claim
+                if (messageId) {
+                    claim = await claimMessage(messageId)
+                    if (claim.action === 'skip') continue
+                    if (claim.action === 'send') {
+                        await sendClaimedResponse(messageId, message.from, claim.response)
+                        continue
+                    }
+                }
 
                 const buttonPayload = message.interactive?.button_reply?.id
                     || message.interactive?.list_reply?.id
@@ -103,10 +165,18 @@ class WhatsAppController {
                     reply = rescheduleReply || responseFormatter.format(response)
                 } else {
                     console.log("Mensaje ignorado:", message.type)
+                    if (messageId) await prisma.whatsAppWebhookEvent.update({ where: { messageId }, data: { status: 'DONE' } })
                     continue
                 }
+                if (messageId) {
+                    await prisma.whatsAppWebhookEvent.update({
+                        where: { messageId },
+                        data: { status: reply ? 'READY_TO_SEND' : 'DONE', response: reply || undefined },
+                    })
+                }
                 if (reply) {
-                    await whatsappService.sendMessage(message.from, reply);
+                    if (messageId) await sendClaimedResponse(messageId, message.from, reply)
+                    else await whatsappService.sendMessage(message.from, reply)
                     console.log("Respuesta automática de WhatsApp enviada.");
                 }
             }
@@ -115,7 +185,12 @@ class WhatsAppController {
 
         } catch (error) {
 
-            if (messageId) recentMessages.delete(messageId);
+            if (messageId) {
+                await prisma.whatsAppWebhookEvent.updateMany({
+                    where: { messageId, status: 'PROCESSING' },
+                    data: { status: 'FAILED' },
+                }).catch(() => {})
+            }
             console.error("Error procesando webhook WhatsApp:", error.response?.status || error.status || error.code || error.message);
 
             return res.sendStatus(500);

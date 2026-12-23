@@ -78,20 +78,21 @@ class AvailabilityEngine {
     ) {
         // No ofrecer fechas pasadas ni aceptar fechas de calendario inválidas.
         if (!dateParser.isValid(fecha) || fecha < dateParser.todayBogota()) return [];
+        const db = options.db || prisma
 
         // Toda reserva desde la web pasa por este motor compartido.
         const { inicio, fin } = appointmentsRepository.getRangoDelDia(fecha);
         const diaSemana = new Date(`${fecha}T00:00:00.000Z`).getUTCDay();
         const [barbero, horarioGeneral, horarioPropio, descanso, cierreBarberia, bloqueos, appointments] = await Promise.all([
-            prisma.barbero.findUnique({ where: { id: Number(barberoId) }, select: { activo: true, aceptaNuevasCitas: true } }),
-            prisma.horarioAtencion.findUnique({ where: { diaSemana } }),
-            prisma.horarioBarbero.findUnique({ where: { barberoId_diaSemana: { barberoId: Number(barberoId), diaSemana } } }),
-            prisma.diaDescanso.findFirst({ where: { barberoId: Number(barberoId), fecha: { gte: inicio, lt: fin } } }),
-            prisma.cierreBarberia.findUnique({ where: { fecha: inicio } }),
-            prisma.bloqueoHorarioBarbero.findMany({ where: { barberoId: Number(barberoId), fecha: inicio } }),
+            db.barbero.findUnique({ where: { id: Number(barberoId) }, select: { activo: true, aceptaNuevasCitas: true } }),
+            db.horarioAtencion.findUnique({ where: { diaSemana } }),
+            db.horarioBarbero.findUnique({ where: { barberoId_diaSemana: { barberoId: Number(barberoId), diaSemana } } }),
+            db.diaDescanso.findFirst({ where: { barberoId: Number(barberoId), fecha: { gte: inicio, lt: fin } } }),
+            db.cierreBarberia.findUnique({ where: { fecha: inicio } }),
+            db.bloqueoHorarioBarbero.findMany({ where: { barberoId: Number(barberoId), fecha: inicio } }),
             options.ignoreAppointments
                 ? Promise.resolve([])
-                : appointmentsRepository.getAppointments(Number(barberoId), fecha, options.excludeAppointmentId),
+                : appointmentsRepository.getAppointments(Number(barberoId), fecha, options.excludeAppointmentId, db),
         ]);
         if (!barbero?.activo || !barbero.aceptaNuevasCitas) return [];
         if (cierreBarberia) return [];

@@ -17,11 +17,11 @@ const procesarBoton = async (telefono, payload) => {
   if (!cita) return 'No encontré una cita asociada a este número. Escríbenos para ayudarte.'
   if (!['PENDIENTE', 'CONFIRMADA'].includes(cita.estado)) return `Esta cita ya aparece como ${cita.estado.toLowerCase()}; no puedo cambiarla desde aquí.`
   if (accion === 'ASISTIRE') {
-    await prisma.cita.update({ where: { id: cita.id }, data: { respuestaAsistencia: 'ASISTIRE' } })
+    await citasService.confirmarAsistenciaWhatsApp(cita.id)
     return '¡Listo! Registramos que asistirás. Te esperamos en La Fama Barber. 💈'
   }
   if (accion === 'CANCELAR') {
-    await prisma.cita.update({ where: { id: cita.id }, data: { estado: 'CANCELADA', calendarSyncStatus: 'PENDIENTE', calendarSyncIntentos: 0, calendarSyncError: null } })
+    await citasService.cancelar(cita.id, cita.usuarioId)
     return 'Tu cita quedó cancelada. Si quieres, puedes escribir *reservar* para buscar otro horario.'
   }
   await conversationManager.update(telefono, { step: 'RESCHEDULE_SELECT_DATE', rescheduleAppointmentId: cita.id })

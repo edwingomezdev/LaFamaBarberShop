@@ -43,11 +43,11 @@ const rangoHoyBogota = () => {
  * calculado a partir de los servicios de la cita. Es idempotente:
  * si ya existe una Venta para esa cita, no hace nada.
  */
-const crearVentaPendienteDeCita = async (citaId) => {
-  const existente = await prisma.venta.findUnique({ where: { citaId } })
+const crearVentaPendienteDeCita = async (citaId, db = prisma) => {
+  const existente = await db.venta.findUnique({ where: { citaId } })
   if (existente) return existente
 
-  const cita = await prisma.cita.findUnique({
+  const cita = await db.cita.findUnique({
     where: { id: citaId },
     include: { servicios: { include: { servicio: true } } },
   })
@@ -59,7 +59,7 @@ const crearVentaPendienteDeCita = async (citaId) => {
     0
   )
 
-  return prisma.venta.create({
+  return db.venta.create({
     data: {
       citaId: cita.id,
       barberoId: cita.barberoId,

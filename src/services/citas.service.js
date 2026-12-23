@@ -7,6 +7,7 @@ const bcrypt = require('bcryptjs')
 const crypto = require('crypto')
 const { maskPhoneForBarber } = require('../utils/phoneMask')
 const BARBERO_PUBLIC_SELECT = require('../utils/barberoPublicSelect')
+const scheduleLocks = require('./scheduleLocks.service')
 
 const CITA_INCLUDE = {
   barbero: { select: BARBERO_PUBLIC_SELECT },
@@ -37,6 +38,24 @@ const protegerDatosClienteBarbero = (cita) => {
   if (!cita?.usuario) return cita
   const { telefono, ...usuario } = cita.usuario
   return { ...cita, usuario: { ...usuario, telefonoParcial: maskPhoneForBarber(telefono) } }
+}
+
+const buscarReintentoDeReserva = async (db, { usuarioId, barberoId, fecha, hora, servicioIds }) => {
+  const existente = await db.cita.findFirst({
+    where: {
+      usuarioId,
+      barberoId: Number(barberoId),
+      fecha: new Date(fecha),
+      hora,
+      estado: { in: ['PENDIENTE', 'CONFIRMADA', 'COMPLETADA'] },
+    },
+    include: CITA_INCLUDE,
+  })
+  if (!existente) return null
+  const idsGuardados = existente.servicios.map((item) => item.servicioId).sort((a, b) => a - b)
+  const idsSolicitados = [...servicioIds].map(Number).sort((a, b) => a - b)
+  if (idsGuardados.length === idsSolicitados.length && idsGuardados.every((id, index) => id === idsSolicitados[index])) return existente
+  throw createError(409, 'Ya existe una cita tuya en ese turno con otros servicios. Revisa Mis citas antes de volver a reservar.')
 }
 
 /**
@@ -488,15 +507,14 @@ const agendar = async ({
   return prisma.$transaction(async (tx) => {
     // Serializa reservas del mismo barbero y fecha para evitar que dos
     // solicitudes simultáneas ocupen el mismo espacio.
-    const bookingLock = `lafama:${barberoIdNumber}:${fecha}`
-    // pg_advisory_xact_lock devuelve void; conviértelo a text para que
-    // Prisma pueda deserializar el resultado sin fallar dentro de la transacción.
-    await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))::text', bookingLock)
+    await scheduleLocks.lockBookingWindow(tx, barberoIdNumber, fecha)
+    const repetida = await buscarReintentoDeReserva(tx, { usuarioId, barberoId: barberoIdNumber, fecha, hora, servicioIds: servicioIdsNumber })
+    if (repetida) return repetida
     const disponibilidadActual = await availabilityEngine.getAvailableSlots(
       barberoIdNumber,
       fecha,
       duracionTotal,
-      { stepMinutes: 15 }
+      { stepMinutes: 15, db: tx }
     )
     if (!disponibilidadActual.includes(hora)) {
       throw createError(409, 'Ese horario acaba de ocuparse; elige otro espacio disponible')
@@ -615,33 +633,47 @@ const obtener = async (id) => {
 }
 
 const cambiarEstado = async (id, estado) => {
-  const citaActual = await prisma.cita.findUnique({ where: { id: Number(id) } })
-  if (!citaActual) throw createError(404, 'Cita no encontrada')
-  if (citaActual.estado === 'CANCELADA' || citaActual.estado === 'COMPLETADA') {
-    throw createError(409, `No se puede cambiar una cita ${citaActual.estado.toLowerCase()}`)
-  }
-  const cita = await prisma.cita.update({
-    where: {
-      id: Number(id),
-    },
-    data: {
-      estado,
-      calendarSyncStatus: 'PENDIENTE',
-      calendarSyncIntentos: 0,
-      calendarSyncError: null,
-    },
+  const cita = await prisma.$transaction(async (tx) => {
+    const actual = await tx.cita.findUnique({ where: { id: Number(id) } })
+    if (!actual) throw createError(404, 'Cita no encontrada')
+    await scheduleLocks.lockAppointmentDates(tx, actual.id, actual.barberoId, [actual.fecha.toISOString().slice(0, 10)])
+    if (!['PENDIENTE', 'CONFIRMADA'].includes(actual.estado)) {
+      throw createError(409, `No se puede cambiar una cita ${actual.estado.toLowerCase()}`)
+    }
+    const result = await tx.cita.updateMany({
+      where: { id: actual.id, estado: { in: ['PENDIENTE', 'CONFIRMADA'] } },
+      data: { estado, calendarSyncStatus: 'PENDIENTE', calendarSyncIntentos: 0, calendarSyncError: null },
+    })
+    if (!result.count) throw createError(409, 'La cita cambió en otra solicitud. Actualiza la agenda e inténtalo de nuevo.')
+    const updated = await tx.cita.findUnique({ where: { id: actual.id } })
+    if (estado === 'COMPLETADA') await ventasService.crearVentaPendienteDeCita(updated.id, tx)
+    return updated
   })
-
-  // Igual que en la ruta del barbero: al completar la cita
-  // (esta vez desde el panel de admin) se genera la venta
-  // pendiente de cobro automáticamente. Es idempotente, así
-  // que si el barbero ya la había completado antes, no duplica nada.
-  if (estado === 'COMPLETADA') {
-    await ventasService.crearVentaPendienteDeCita(cita.id)
-  }
-
   return cita
 }
+
+const confirmarComoBarbero = async (id, barberoId) => prisma.$transaction(async (tx) => {
+  const actual = await tx.cita.findUnique({ where: { id: Number(id) } })
+  if (!actual) throw createError(404, 'Cita no encontrada')
+  if (actual.barberoId !== Number(barberoId)) throw createError(403, 'No puedes modificar citas de otro barbero')
+  await scheduleLocks.lockAppointment(tx, actual.id)
+  const result = await tx.cita.updateMany({
+    where: { id: actual.id, barberoId: Number(barberoId), estado: { in: ['PENDIENTE', 'CONFIRMADA'] } },
+    data: { estado: 'CONFIRMADA', calendarSyncStatus: 'PENDIENTE', calendarSyncIntentos: 0, calendarSyncError: null },
+  })
+  if (!result.count) throw createError(409, 'La cita cambió en otra solicitud. Actualiza la agenda.')
+  return tx.cita.findUnique({ where: { id: actual.id } })
+})
+
+const confirmarAsistenciaWhatsApp = async (id) => prisma.$transaction(async (tx) => {
+  await scheduleLocks.lockAppointment(tx, id)
+  const result = await tx.cita.updateMany({
+    where: { id: Number(id), estado: { in: ['PENDIENTE', 'CONFIRMADA'] } },
+    data: { respuestaAsistencia: 'ASISTIRE' },
+  })
+  if (!result.count) throw createError(409, 'La cita ya cambió de estado; no se puede confirmar asistencia.')
+  return tx.cita.findUnique({ where: { id: Number(id) } })
+})
 
 /** Finaliza una cita desde el panel del barbero y registra los adicionales elegidos
  *  en la venta pendiente con su nombre y precio actuales como evidencia de caja. */
@@ -654,6 +686,9 @@ const completarComoBarbero = async (id, barberoId, servicioAdicionalIds = []) =>
   }
 
   return prisma.$transaction(async (tx) => {
+    const prelock = await tx.cita.findUnique({ where: { id: citaId }, select: { id: true, barberoId: true, fecha: true } })
+    if (!prelock) throw createError(404, 'Cita no encontrada')
+    await scheduleLocks.lockAppointmentDates(tx, prelock.id, prelock.barberoId, [prelock.fecha.toISOString().slice(0, 10)])
     const cita = await tx.cita.findUnique({
       where: { id: citaId },
       include: { servicios: { include: { servicio: true } } },
@@ -709,10 +744,11 @@ const completarComoBarbero = async (id, barberoId, servicioAdicionalIds = []) =>
       })
     }
 
-    await tx.cita.update({
-      where: { id: cita.id },
+    const updated = await tx.cita.updateMany({
+      where: { id: cita.id, estado: 'CONFIRMADA' },
       data: { estado: 'COMPLETADA', calendarSyncStatus: 'PENDIENTE', calendarSyncIntentos: 0, calendarSyncError: null },
     })
+    if (!updated.count) throw createError(409, 'La cita cambió mientras se registraba. Actualiza la agenda.')
     return protegerDatosClienteBarbero(await tx.cita.findUnique({ where: { id: cita.id }, include: CITA_INCLUDE_BARBERO }))
   })
 }
@@ -722,6 +758,9 @@ const registrarInasistencia = async (id, barberoId, comentario) => {
   const citaId = Number(id)
   const idBarbero = Number(barberoId)
   return prisma.$transaction(async (tx) => {
+    const prelock = await tx.cita.findUnique({ where: { id: citaId }, select: { id: true, barberoId: true, fecha: true } })
+    if (!prelock) throw createError(404, 'Cita no encontrada')
+    await scheduleLocks.lockAppointmentDates(tx, prelock.id, prelock.barberoId, [prelock.fecha.toISOString().slice(0, 10)])
     const cita = await tx.cita.findUnique({ where: { id: citaId } })
     if (!cita) throw createError(404, 'Cita no encontrada')
     if (cita.barberoId !== idBarbero) throw createError(403, 'No puedes modificar citas de otro barbero')
@@ -736,11 +775,12 @@ const registrarInasistencia = async (id, barberoId, comentario) => {
     const venta = await tx.venta.findUnique({ where: { citaId }, select: { id: true } })
     if (venta) throw createError(409, 'Esta cita ya tiene un registro de caja y no se puede marcar como inasistencia')
 
-    const citaActualizada = await tx.cita.update({
-      where: { id: citaId },
+    const result = await tx.cita.updateMany({
+      where: { id: citaId, estado: { in: ['PENDIENTE', 'CONFIRMADA'] } },
       data: { estado: 'NO_ASISTIO', notaNoAsistencia: comentario.trim(), calendarSyncStatus: 'PENDIENTE', calendarSyncIntentos: 0, calendarSyncError: null },
-      include: CITA_INCLUDE_BARBERO,
     })
+    if (!result.count) throw createError(409, 'La cita cambió mientras se registraba. Actualiza la agenda.')
+    const citaActualizada = await tx.cita.findUnique({ where: { id: citaId }, include: CITA_INCLUDE_BARBERO })
     return protegerDatosClienteBarbero(citaActualizada)
   })
 }
@@ -772,16 +812,20 @@ const cancelar = async (id, usuarioId) => {
   const inicioCita = new Date(`${cita.fecha.toISOString().slice(0, 10)}T${cita.hora}:00-05:00`)
   if (inicioCita <= new Date()) throw createError(409, 'No puedes cancelar una cita que ya comenzó o terminó')
 
-  return prisma.cita.update({
-    where: {
-      id: Number(id),
-    },
-    data: {
-      estado: 'CANCELADA',
-      calendarSyncStatus: 'PENDIENTE',
-      calendarSyncIntentos: 0,
-      calendarSyncError: null,
-    },
+  return prisma.$transaction(async (tx) => {
+    const fecha = cita.fecha.toISOString().slice(0, 10)
+    await scheduleLocks.lockAppointmentDates(tx, cita.id, cita.barberoId, [fecha])
+    const actual = await tx.cita.findUnique({ where: { id: cita.id } })
+    if (!actual || actual.usuarioId !== usuarioId) throw createError(409, 'La cita cambió; actualiza Mis citas.')
+    if (!['PENDIENTE', 'CONFIRMADA'].includes(actual.estado)) throw createError(409, 'Solo puedes cancelar una cita pendiente o confirmada')
+    const inicioActual = new Date(`${actual.fecha.toISOString().slice(0, 10)}T${actual.hora}:00-05:00`)
+    if (inicioActual <= new Date()) throw createError(409, 'No puedes cancelar una cita que ya comenzó o terminó')
+    const updated = await tx.cita.updateMany({
+      where: { id: cita.id, usuarioId, estado: { in: ['PENDIENTE', 'CONFIRMADA'] } },
+      data: { estado: 'CANCELADA', calendarSyncStatus: 'PENDIENTE', calendarSyncIntentos: 0, calendarSyncError: null },
+    })
+    if (!updated.count) throw createError(409, 'La cita cambió en otra solicitud. Actualiza Mis citas.')
+    return tx.cita.findUnique({ where: { id: cita.id } })
   })
 }
 
@@ -800,25 +844,29 @@ const reprogramar = async ({ id, fecha, hora, usuarioId }) => {
   }
   const barbero = await prisma.barbero.findUnique({ where: { id: cita.barberoId }, select: { activo: true } })
   if (!barbero?.activo) throw createError(409, 'El barbero ya no está disponible para reprogramar esta cita')
-  const slots = await availabilityEngine.getAvailableSlots(
-    cita.barberoId,
-    fecha,
-    calcularDuracionTotal(cita.servicios.map((cs) => cs.servicio)),
-    { excludeAppointmentId: cita.id, stepMinutes: 15 }
-  )
-  if (!slots.includes(hora)) throw createError(409, 'Ese horario ya no está disponible; elige otro')
   return prisma.$transaction(async (tx) => {
-    const bookingLock = `lafama:${cita.barberoId}:${fecha}`
-    await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))::text', bookingLock)
+    const fechaOriginal = cita.fecha.toISOString().slice(0, 10)
+    await scheduleLocks.lockAppointmentDates(tx, cita.id, cita.barberoId, [fechaOriginal, fecha])
+    const actual = await tx.cita.findUnique({ where: { id: cita.id }, include: CITA_INCLUDE })
+    if (!actual || !['PENDIENTE', 'CONFIRMADA'].includes(actual.estado)) throw createError(409, 'La cita cambió y ya no se puede reprogramar')
+    if (usuarioId && actual.usuarioId !== usuarioId) throw createError(403, 'No puedes reprogramar una cita que no es tuya')
+    if (usuarioId) {
+      const fechaActual = actual.fecha.toISOString().slice(0, 10)
+      const inicioActual = new Date(`${fechaActual}T${String(actual.hora).slice(0, 5)}:00-05:00`).getTime()
+      if (Date.now() >= inicioActual - 20 * 60 * 1000) throw createError(400, 'Puedes cambiar la hora hasta 20 minutos antes de la cita. Después de ese momento, solo puedes cancelarla.')
+    }
+    const barberoActual = await tx.barbero.findUnique({ where: { id: actual.barberoId }, select: { activo: true } })
+    if (!barberoActual?.activo) throw createError(409, 'El barbero ya no está disponible para reprogramar esta cita')
+    const serviciosActuales = actual.servicios.map((cs) => cs.servicio)
     const disponibilidadActual = await availabilityEngine.getAvailableSlots(
-      cita.barberoId,
+      actual.barberoId,
       fecha,
-      calcularDuracionTotal(cita.servicios.map((item) => item.servicio)),
-      { excludeAppointmentId: cita.id, stepMinutes: 15 }
+      calcularDuracionTotal(serviciosActuales),
+      { excludeAppointmentId: actual.id, stepMinutes: 15, db: tx }
     )
     if (!disponibilidadActual.includes(hora)) throw createError(409, 'Ese espacio acaba de ocuparse; elige otro')
     return tx.cita.update({
-      where: { id: cita.id },
+      where: { id: actual.id },
       data: {
         fecha: new Date(fecha), hora, estado: 'CONFIRMADA',
         respuestaAsistencia: 'SIN_RESPUESTA',
@@ -952,6 +1000,7 @@ const obtenerAgendaBarbero = async ({ barberoId, fecha, servicioId }) => {
 const buscarOCrearClienteWalkIn = async ({ nombre, telefono }, db = prisma) => {
   if (!telefono) throw createError(400, 'El teléfono del cliente es requerido')
 
+  await scheduleLocks.lockCustomerPhone(db, telefono)
   const existente = await db.usuario.findFirst({ where: { telefono } })
   if (existente) return existente
 
@@ -1004,15 +1053,14 @@ const agendarWalkIn = async ({ barberoId, servicioIds, clienteNombre, clienteTel
 
   const duracionTotal = calcularDuracionTotal(servicios)
   return prisma.$transaction(async (tx) => {
-    const bookingLock = `lafama:${barberoIdNumber}:${fecha}`
-    await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))::text', bookingLock)
+    await scheduleLocks.lockBookingWindow(tx, barberoIdNumber, fecha)
 
     const opcionesDisponibilidad = { stepMinutes: 15, ignoreAppointments: Boolean(permitirSobrecupo) }
     const espaciosDisponibles = await availabilityEngine.getAvailableSlots(
       barberoIdNumber,
       fecha,
       duracionTotal,
-      opcionesDisponibilidad
+      { ...opcionesDisponibilidad, db: tx }
     )
     if (!espaciosDisponibles.includes(hora)) {
       throw createError(409, permitirSobrecupo
@@ -1021,6 +1069,8 @@ const agendarWalkIn = async ({ barberoId, servicioIds, clienteNombre, clienteTel
     }
 
     const cliente = await buscarOCrearClienteWalkIn({ nombre: clienteNombre, telefono: clienteTelefono }, tx)
+    const repetida = await buscarReintentoDeReserva(tx, { usuarioId: cliente.id, barberoId: barberoIdNumber, fecha, hora, servicioIds: servicioIdsNumber })
+    if (repetida) return repetida
     return tx.cita.create({
       data: {
         usuarioId: cliente.id,
@@ -1089,6 +1139,8 @@ module.exports = {
   obtenerAgendaBarbero,
   obtener,
   cambiarEstado,
+  confirmarComoBarbero,
+  confirmarAsistenciaWhatsApp,
   completarComoBarbero,
   registrarInasistencia,
   cancelar,

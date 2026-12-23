@@ -107,25 +107,15 @@ router.put('/barbero/:citaId/estado', verificarBarberoToken, validate(finalizarB
     if (!estadosValidos.includes(estado)) {
       return res.status(400).json({ error: 'Estado no válido' })
     }
-    const actual = await prisma.cita.findUnique({ where: { id: Number(req.params.citaId) } })
-    if (!actual) return res.status(404).json({ error: 'Cita no encontrada' })
-    if (actual.barberoId !== req.barbero.barberoId) {
-      return res.status(403).json({ error: 'No puedes modificar citas de otro barbero' })
-    }
-
     if (estado === 'COMPLETADA') {
       const cita = await citasService.completarComoBarbero(
-        actual.id,
+        req.params.citaId,
         req.barbero.barberoId,
         req.body.servicioAdicionalIds,
       )
       return res.json(cita)
     }
-
-    const cita = await prisma.cita.update({
-      where: { id: actual.id },
-      data: { estado, calendarSyncStatus: 'PENDIENTE', calendarSyncIntentos: 0, calendarSyncError: null }
-    })
+    const cita = await citasService.confirmarComoBarbero(req.params.citaId, req.barbero.barberoId)
     res.json(cita)
   } catch (e) { next(e) }
 })
